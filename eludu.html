@@ -1786,8 +1786,7 @@
 <script>
 (function(){var w=document.getElementById('eludu-welcome');if(!w)return;var done=false;function hide(){if(done)return;done=true;w.classList.add('hide');setTimeout(function(){if(w.parentNode)w.parentNode.removeChild(w);},400);}try{if(sessionStorage.getItem('eludu_welcomed')==='1'){if(w.parentNode)w.parentNode.removeChild(w);return;}sessionStorage.setItem('eludu_welcomed','1');}catch(e){}w.addEventListener('click',hide);setTimeout(hide,2600);})();
 </script>
-
-<!-- V138 web only: app download button for guests without the app -->
-<a id="v138-download-app" href="e-LUDU.apk" download style="position:fixed;left:12px;bottom:12px;z-index:2147483550;background:linear-gradient(135deg,#21b957,#128a3e);color:#fff;font-family:Arial,sans-serif;font-weight:800;font-size:15px;padding:12px 18px;border-radius:999px;text-decoration:none;box-shadow:0 8px 20px rgba(0,0,0,.35)">📥 অ্যাপ ডাউনলোড</a>
 </body>
 </html>
+<!-- V139 web only: app download button for guests without the app (online.js places it in the bottom row) -->
+<a id="v138-download-app" href="e-LUDU.apk" download>📥 অ্যাপ ডাউনলোড</a>

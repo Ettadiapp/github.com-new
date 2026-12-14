@@ -50,6 +50,9 @@ let lastSyncedHash = "";
 let applyingRemote = false;
 let gameStarted = false;
 let createCount = 4;
+let pollTimer = null;
+let knownPlayerUids = null;
+let seenChatCount = 0;
 
 window.v137OnlineActive = false;
 window.v137OnlineCanAct = function () {
@@ -100,7 +103,16 @@ css.textContent = `
 .v137-msg-line b{color:#1769cf}
 #v137-chat-form{display:flex;gap:6px;padding:8px;background:#fff;border-top:1px solid #e1eaf6}
 #v137-chat-input{flex:1;min-width:0;height:42px;border:1.5px solid #c9d6ea;border-radius:10px;padding:0 10px;font-size:15px;outline:none}
-#v137-chat-send{height:42px;padding:0 16px;border:0;border-radius:10px;background:#21b957;color:#fff;font-weight:800;font-size:15px;cursor:pointer}`;
+#v137-chat-send{height:42px;padding:0 16px;border:0;border-radius:10px;background:#21b957;color:#fff;font-weight:800;font-size:15px;cursor:pointer}
+#v137-chat-btn{position:relative}
+#v139-chat-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;border-radius:99px;background:#e52d2d;color:#fff;font-size:12px;font-weight:900;display:none;align-items:center;justify-content:center;padding:0 5px;border:2px solid #fff}
+#v138-download-app{position:static !important;flex:none;background:linear-gradient(135deg,#21b957,#128a3e);color:#fff;font-family:Arial,sans-serif;font-weight:800;font-size:12px;line-height:1;padding:9px 11px;border-radius:999px;text-decoration:none;box-shadow:0 4px 12px rgba(0,0,0,.3);white-space:nowrap}
+#v03-fixed-shortcuts{justify-content:flex-start !important;gap:8px;width:100% !important;left:0 !important;right:0 !important;box-sizing:border-box}
+#v03-fixed-shortcuts #menu-trigger-container{margin-left:auto !important}
+#v139-confirm{position:fixed;inset:0;z-index:2147483650;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(6,16,34,.72);box-sizing:border-box;font-family:Arial,sans-serif}
+#v139-confirm-card{width:min(100%,340px);background:#fff;border-radius:18px;padding:22px 18px;text-align:center;color:#17243b;box-shadow:0 18px 55px rgba(0,0,0,.35)}
+#v139-confirm-card p{margin:0 0 16px;font-size:17px;font-weight:700}
+#v139-confirm .v137-row button{flex:1}`;
 document.head.appendChild(css);
 
 const wrap = document.createElement("div");
@@ -145,13 +157,23 @@ document.body.appendChild(wrap);
 const chatBtn = document.createElement("button");
 chatBtn.id = "v137-chat-btn"; chatBtn.type = "button"; chatBtn.textContent = "💬";
 chatBtn.title = "মেসেজ";
-/* V138: message button always sits beside the ⋮ menu button. */
+chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
+/* V139 bottom row order: back (far left) | download (web only) | 💬 | ⋮ (far right).
+   Message button sits LEFT of the three-dot menu. */
 (function placeChatBtn() {
+  const nav = document.getElementById("v03-fixed-shortcuts");
   const menuBox = document.getElementById("menu-trigger-container");
-  if (menuBox) { menuBox.appendChild(chatBtn); return; }
-  chatBtn.style.position = "fixed"; chatBtn.style.right = "12px";
-  chatBtn.style.bottom = "86px"; chatBtn.style.zIndex = "2147483500";
-  document.body.appendChild(chatBtn);
+  const trigger = document.getElementById("menu-trigger");
+  if (menuBox && trigger) menuBox.insertBefore(chatBtn, trigger);
+  else if (menuBox) menuBox.appendChild(chatBtn);
+  else {
+    chatBtn.style.position = "fixed"; chatBtn.style.right = "76px";
+    chatBtn.style.bottom = "12px"; chatBtn.style.zIndex = "2147483500";
+    document.body.appendChild(chatBtn);
+  }
+  const dl = document.getElementById("v138-download-app");
+  const back = document.getElementById("v03-back-button");
+  if (dl && nav && back) nav.insertBefore(dl, back.nextSibling);
 })();
 const chatBox = document.createElement("div");
 chatBox.id = "v137-chat";
@@ -159,6 +181,25 @@ chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ</span><
 <div id="v138-msg-top"></div><div id="v137-chat-list"></div>
 <form id="v137-chat-form"><input id="v137-chat-input" maxlength="200" placeholder="মেসেজ / কোড / লিংক লিখুন"><button id="v137-chat-send" type="submit">পাঠান</button></form>`;
 document.body.appendChild(chatBox);
+
+const confirmBox = document.createElement("div");
+confirmBox.id = "v139-confirm";
+confirmBox.innerHTML = `<div id="v139-confirm-card"><p id="v139-confirm-text"></p>
+<div class="v137-row"><button type="button" class="v137-big" id="v139-confirm-ok" style="margin-top:0;background:linear-gradient(135deg,#e52d2d,#b71c1c)">হ্যাঁ, বের হবো</button>
+<button type="button" class="v137-ghost" id="v139-confirm-cancel" style="margin-top:0;flex:1">না, থাকবো</button></div></div>`;
+document.body.appendChild(confirmBox);
+let confirmResolve = null;
+function askConfirm(text) {
+  return new Promise(res => {
+    confirmResolve = res;
+    $("v139-confirm-text").textContent = text;
+    confirmBox.style.display = "flex";
+  });
+}
+function closeConfirm(v) {
+  confirmBox.style.display = "none";
+  if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(v); }
+}
 
 const $ = id => document.getElementById(id);
 function msg(t) { $("v137-msg").textContent = t || ""; }
@@ -244,7 +285,15 @@ function renderMsgTop() {
 }
 function renderChat() {
   const list = $("v137-chat-list"); list.innerHTML = "";
-  ((roomData && roomData.chat) || []).forEach(c => {
+  const chatArr = (roomData && roomData.chat) || [];
+  const badge = $("v139-chat-badge");
+  if (badge) {
+    const unread = chatBox.style.display === "flex" ? 0 : Math.max(0, chatArr.length - seenChatCount);
+    badge.textContent = unread > 9 ? "৯+" : String(unread);
+    badge.style.display = unread > 0 ? "flex" : "none";
+  }
+  if (chatBox.style.display === "flex") seenChatCount = chatArr.length;
+  chatArr.forEach(c => {
     const d = document.createElement("div");
     d.className = "v137-msg-line";
     const b = document.createElement("b"); b.textContent = c.name + ": ";
@@ -263,25 +312,56 @@ function renderChat() {
   list.scrollTop = list.scrollHeight;
 }
 
+function onRoomData(data) {
+  const prevPlayers = knownPlayerUids;
+  roomData = data;
+  const players = roomData.players || [];
+  const me = players.find(p => p.uid === myUid);
+  if (me) myColor = me.color;
+  /* V139: tell remaining players when someone leaves. */
+  if (prevPlayers) {
+    prevPlayers.forEach(old => {
+      if (old.uid !== myUid && !players.find(p => p.uid === old.uid) &&
+          typeof updateLog === "function") {
+        updateLog("❌ " + old.name + " খেলা ছেড়ে বের হয়ে গেছে");
+      }
+    });
+  }
+  knownPlayerUids = players.map(p => ({ uid: p.uid, name: p.name }));
+  if (roomData.status === "waiting") { showRoom(); renderPlayers(); }
+  renderChat();
+  if (roomData.status === "playing" && roomData.state) {
+    const board = document.getElementById("game-wrapper");
+    if (!gameStarted || (board && board.style.display === "none")) startOnlineGame();
+    if (roomData.seq > lastSeenSeq && roomData.updatedBy !== myUid) {
+      lastSeenSeq = roomData.seq;
+      applyRemote(roomData.state);
+    } else if (roomData.seq > lastSeenSeq) {
+      lastSeenSeq = roomData.seq;
+    }
+  }
+}
 function listenRoom() {
   if (unsubRoom) unsubRoom();
-  unsubRoom = FB.onSnapshot(FB.doc(db, "ludorooms", roomCode), snap => {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  const code = roomCode;
+  unsubRoom = FB.onSnapshot(FB.doc(db, "ludorooms", code), snap => {
+    if (code !== roomCode) return;
     if (!snap.exists()) { msg("রুমটি আর নেই"); return; }
-    roomData = snap.data();
-    const me = (roomData.players || []).find(p => p.uid === myUid);
-    if (me) myColor = me.color;
-    if (roomData.status === "waiting") { showRoom(); renderPlayers(); }
-    renderChat();
-    if (roomData.status === "playing" && roomData.state) {
-      if (!gameStarted) startOnlineGame();
-      if (roomData.seq > lastSeenSeq && roomData.updatedBy !== myUid) {
-        lastSeenSeq = roomData.seq;
-        applyRemote(roomData.state);
-      } else if (roomData.seq > lastSeenSeq) {
-        lastSeenSeq = roomData.seq;
-      }
-    }
-  }, err => { msg("সংযোগে সমস্যা: " + (err.code || err.message)); });
+    onRoomData(snap.data());
+  }, err => {
+    console.warn("[v139] listener error, polling fallback", err);
+    setTimeout(() => { if (code === roomCode) listenRoom(); }, 2500);
+  });
+  /* V139: poll fallback — some WebViews stall the live listener, which
+     made chat/state appear "sent but never arriving" on the other phone. */
+  pollTimer = setInterval(async () => {
+    if (code !== roomCode || !db) return;
+    try {
+      const snap = await FB.getDoc(FB.doc(db, "ludorooms", code));
+      if (snap.exists() && code === roomCode) onRoomData(snap.data());
+    } catch (e) {}
+  }, 4000);
 }
 
 function startOnlineGame() {
@@ -341,7 +421,7 @@ async function createRoom() {
       if (!snap.exists()) code = cand;
     }
     if (!code) throw new Error("কোড বানানো যাচ্ছে না, আবার চেষ্টা করুন");
-    roomCode = code; myColor = "blue"; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = "";
+    roomCode = code; myColor = "blue"; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
     await FB.setDoc(FB.doc(db, "ludorooms", code), {
       createdAt: FB.serverTimestamp(), hostUid: myUid, maxPlayers: createCount,
       status: "waiting",
@@ -367,7 +447,17 @@ async function joinRoom(code) {
     if (!snap.exists()) { msg("এই কোডের রুম পাওয়া যায়নি"); return; }
     const data = snap.data();
     const players = data.players || [];
-    const already = players.find(p => p.uid === myUid);
+    let already = players.find(p => p.uid === myUid);
+    /* V139: browser guests can get a fresh anonymous uid on reload;
+       same name = same player, adopt the seat so play can continue. */
+    if (!already) {
+      const byName = players.find(p => p.name === myName);
+      if (byName) {
+        byName.uid = myUid;
+        await FB.updateDoc(ref, { players });
+        already = byName;
+      }
+    }
     if (!already) {
       if (data.status !== "waiting") { msg("খেলা ইতিমধ্যে শুরু হয়ে গেছে"); return; }
       if (players.length >= (data.maxPlayers || 4)) { msg("রুম পূর্ণ হয়ে গেছে"); return; }
@@ -379,7 +469,7 @@ async function joinRoom(code) {
     } else {
       myColor = already.color;
     }
-    roomCode = code; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = "";
+    roomCode = code; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
     listenRoom();
   } catch (e) {
     msg("জয়েন হয়নি: " + (e.code === "permission-denied"
@@ -399,18 +489,40 @@ async function hostStart() {
       status: "playing", state: json,
       seq: (roomData.seq || 0) + 1, updatedBy: myUid
     });
+    roomData = { ...roomData, status: "playing", state: json };
+    startOnlineGame();
   } catch (e) { msg("খেলা শুরু হয়নি: " + (e.message || e.code || e)); }
 }
 
 async function leaveRoom() {
   try {
-    if (roomCode && roomData && roomData.status === "waiting") {
+    if (roomCode && roomData) {
       const players = (roomData.players || []).filter(p => p.uid !== myUid);
-      await FB.updateDoc(FB.doc(db, "ludorooms", roomCode), { players });
+      const patch = {
+        players,
+        chat: FB.arrayUnion({ name: "📢", text: "❌ " + (myName || "একজন") + " খেলা ছেড়ে বের হয়ে গেছে", at: Date.now(), sys: true, id: myUid + "-" + Date.now() })
+      };
+      if (roomData.hostUid === myUid && players.length) patch.hostUid = players[0].uid;
+      /* If it was my turn, hand the turn to the next player. */
+      if (roomData.status === "playing" && roomData.state && players.length) {
+        try {
+          const s = JSON.parse(roomData.state);
+          if (Array.isArray(s.activePlayers) && s.activePlayers[s.currentPlayerIndex] === myColor) {
+            s.currentPlayerIndex = (s.currentPlayerIndex + 1) % s.activePlayers.length;
+            s.hasRolled = false;
+            patch.state = JSON.stringify(s);
+            patch.seq = (roomData.seq || 0) + 1;
+            patch.updatedBy = myUid;
+          }
+        } catch (e) {}
+      }
+      await FB.updateDoc(FB.doc(db, "ludorooms", roomCode), patch);
     }
   } catch (e) {}
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   roomCode = null; roomData = null; myColor = null; gameStarted = false;
+  knownPlayerUids = null; seenChatCount = 0;
   window.v137OnlineActive = false;
   chatBox.style.display = "none"; renderMsgTop();
   $("v137-room-view").style.display = "none";
@@ -428,7 +540,27 @@ document.querySelectorAll(".v137-count").forEach(b => {
 $("v137-create").addEventListener("click", createRoom);
 $("v137-join").addEventListener("click", () => joinRoom($("v137-join-code").value));
 $("v137-start").addEventListener("click", hostStart);
-$("v137-leave").addEventListener("click", leaveRoom);
+async function confirmLeave() {
+  if (!roomCode) return true;
+  return askConfirm("খেলা ছেড়ে বের হয়ে যাবেন?");
+}
+$("v137-leave").addEventListener("click", async () => {
+  if (await confirmLeave()) { await leaveRoom(); wrap.style.display = "none"; }
+});
+$("v139-confirm-ok").addEventListener("click", () => closeConfirm(true));
+$("v139-confirm-cancel").addEventListener("click", () => closeConfirm(false));
+/* V139: back button inside a joined room/game asks first. */
+(function guardBack() {
+  const orig = window.v03GoBack;
+  if (typeof orig !== "function") return;
+  window.v03GoBack = async function () {
+    if (roomCode) {
+      if (!(await confirmLeave())) return;
+      await leaveRoom();
+    }
+    orig();
+  };
+})();
 $("v137-close").addEventListener("click", () => { wrap.style.display = "none"; });
 $("v137-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(shareLink()); msg("লিংক কপি হয়েছে ✓"); }
@@ -447,11 +579,20 @@ async function shareRoom() {
   try { await navigator.clipboard.writeText(text); msg("শেয়ার লেখা কপি হয়েছে ✓"); } catch (e) {}
 }
 $("v137-share").addEventListener("click", shareRoom);
-$("v138-friend-x").addEventListener("click", () => { wrap.style.display = "none"; });
+$("v138-friend-x").addEventListener("click", async () => {
+  if (roomCode) {
+    if (!(await confirmLeave())) return;
+    await leaveRoom();
+  }
+  wrap.style.display = "none";
+});
 $("v138-chat-x").addEventListener("click", () => { chatBox.style.display = "none"; });
 chatBtn.addEventListener("click", () => {
   chatBox.style.display = chatBox.style.display === "flex" ? "none" : "flex";
-  if (chatBox.style.display === "flex") { renderMsgTop(); renderChat(); }
+  if (chatBox.style.display === "flex") {
+    seenChatCount = ((roomData && roomData.chat) || []).length;
+    renderMsgTop(); renderChat();
+  }
 });
 $("v137-chat-form").addEventListener("submit", async ev => {
   ev.preventDefault();
@@ -464,12 +605,19 @@ $("v137-chat-form").addEventListener("submit", async ev => {
     return;
   }
   input.value = "";
+  const entry = { name: myName, text, at: Date.now(), id: myUid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) };
+  /* Optimistic: show instantly, server copy replaces it via listener. */
+  if (roomData) { roomData.chat = (roomData.chat || []).concat([entry]); seenChatCount = roomData.chat.length; renderChat(); }
   try {
-    const snap = await FB.getDoc(FB.doc(db, "ludorooms", roomCode));
-    if (!snap.exists()) return;
-    const chat = (snap.data().chat || []).concat([{ name: myName, text, at: Date.now() }]).slice(-30);
-    await FB.updateDoc(FB.doc(db, "ludorooms", roomCode), { chat });
-  } catch (e) { console.warn("[v137] chat failed", e); }
+    await FB.updateDoc(FB.doc(db, "ludorooms", roomCode), { chat: FB.arrayUnion(entry) });
+  } catch (e) {
+    console.warn("[v139] chat failed", e);
+    const list = $("v137-chat-list");
+    const d = document.createElement("div");
+    d.className = "v137-msg-line"; d.style.color = "#c62828";
+    d.textContent = "⚠️ মেসেজ যায়নি — ইন্টারনেট দেখে আবার পাঠান";
+    list.appendChild(d); list.scrollTop = list.scrollHeight;
+  }
 });
 
 window.openFriendLudo = function () {
@@ -490,6 +638,9 @@ try {
     const open = () => {
       window.openFriendLudo();
       $("v137-join-code").value = roomParam;
+      let saved = "";
+      try { saved = localStorage.getItem("eLudu_friend_name") || ""; } catch (e) {}
+      if (saved) { joinRoom(roomParam); return; }
       msg("নাম লিখে ‘কোড দিয়ে জয়েন’ চাপুন");
       $("v137-msg").style.color = "#1769cf";
     };
