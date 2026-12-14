@@ -1,4 +1,4 @@
-/* ===== V137 ফ্রেন্ড অনলাইন (room code + share link + browser play) =====
+/* ===== V141 ফ্রেন্ড অনলাইন (saved friends + invites) / V137 (room code + share link + browser play) =====
    Completely free: uses the existing e-ludu Firebase project (Spark).
    Local / computer games are untouched; this module only activates
    when a friend room is created or joined. */
@@ -53,6 +53,16 @@ let createCount = 4;
 let pollTimer = null;
 let knownPlayerUids = null;
 let seenChatCount = 0;
+/* V140 global lobby: always-on message board in ludorooms/__lobby__
+   (reuses the ludorooms rules — no new rules paste needed; real room
+   codes are 6 digits so __lobby__ can never collide). */
+const LOBBY_ID = "__lobby__";
+let lobbyData = null;
+let lobbyUnsub = null;
+let lobbyPoll = null;
+let lobbyStarted = false;
+let seenLobbyCount = 0;
+let chatMode = "lobby"; /* "lobby" | "room" */
 
 window.v137OnlineActive = false;
 window.v137OnlineCanAct = function () {
@@ -112,7 +122,30 @@ css.textContent = `
 #v139-confirm{position:fixed;inset:0;z-index:2147483650;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(6,16,34,.72);box-sizing:border-box;font-family:Arial,sans-serif}
 #v139-confirm-card{width:min(100%,340px);background:#fff;border-radius:18px;padding:22px 18px;text-align:center;color:#17243b;box-shadow:0 18px 55px rgba(0,0,0,.35)}
 #v139-confirm-card p{margin:0 0 16px;font-size:17px;font-weight:700}
-#v139-confirm .v137-row button{flex:1}`;
+#v139-confirm .v137-row button{flex:1}
+.v140-tabs{display:flex;gap:6px;margin-bottom:8px}
+.v140-tab{flex:1;height:34px;border:1.5px solid #c9d6ea;border-radius:9px;background:#fff;color:#3c4c63;font-weight:800;font-size:13px;cursor:pointer}
+.v140-tab.sel{background:#1769cf;border-color:#1769cf;color:#fff}
+.v140-tab:disabled{opacity:.4}
+#v140-lobby-name{display:flex;gap:6px;margin-top:8px}
+#v140-lobby-name input{flex:1;min-width:0;height:38px;border:1.5px solid #c9d6ea;border-radius:9px;padding:0 10px;font-size:15px;outline:none}
+/* V140: bottom row pinned — back far left, 💬 left of ⋮, ⋮ far right corner */
+#v03-fixed-shortcuts{position:fixed !important;left:0 !important;right:0 !important;bottom:calc(10px + env(safe-area-inset-bottom,0px)) !important;display:flex !important;align-items:center !important;z-index:12000 !important}
+#v03-fixed-shortcuts #menu-trigger-container.v03-bottom-menu{margin:0 0 0 auto !important;display:flex !important;align-items:center !important;justify-content:flex-end !important}
+#v137-chat-btn{margin-left:0 !important;margin-right:10px !important;flex:none}
+#menu-trigger{flex:none}
+/* V141 saved friends + invite popup */
+.v141-friends{margin-top:12px}
+.v141-friends h3{margin:0 0 2px;font-size:15px;color:#22314a}
+.v141-friend{display:flex;align-items:center;gap:8px;padding:8px 10px;margin-top:7px;background:#fff;border:1.5px solid #e1eaf6;border-radius:12px;font-size:15px;font-weight:700;color:#22314a}
+.v141-friend .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v141-call{height:36px;padding:0 13px;border:0;border-radius:9px;background:linear-gradient(135deg,#21b957,#128a3e);color:#fff;font-weight:800;font-size:13px;cursor:pointer;flex:none}
+.v141-del{width:36px;height:36px;border:1.5px solid #f3c2c2;border-radius:9px;background:#fdecec;font-size:15px;cursor:pointer;flex:none}
+.v141-none{font-size:13px;color:#7a8aa0;margin-top:6px}
+#v141-invite{position:fixed;inset:0;z-index:2147483660;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(6,16,34,.72);box-sizing:border-box;font-family:Arial,sans-serif}
+#v141-invite-card{width:min(100%,340px);background:#fff;border-radius:18px;padding:22px 18px;text-align:center;color:#17243b;box-shadow:0 18px 55px rgba(0,0,0,.35)}
+#v141-invite-card p{margin:0 0 16px;font-size:17px;font-weight:700}
+#v141-invite .v137-row button{flex:1}`;
 document.head.appendChild(css);
 
 const wrap = document.createElement("div");
@@ -135,6 +168,7 @@ wrap.innerHTML = `
     <label>অথবা বন্ধুর কোড দিয়ে জয়েন</label>
     <input id="v137-join-code" maxlength="6" inputmode="numeric" placeholder="৬ সংখ্যার কোড">
     <button type="button" class="v137-big blue" id="v137-join">কোড দিয়ে জয়েন</button>
+    <div class="v141-friends" id="v141-friends-home"></div>
     <button type="button" class="v137-ghost" id="v137-close">বন্ধ করুন</button>
   </div>
   <div id="v137-room-view" style="display:none">
@@ -215,7 +249,7 @@ async function ensureAuth() {
   return myUid;
 }
 function readName() {
-  myName = ($("v137-name").value || "").trim().slice(0, 20);
+  myName = ($("v137-name").value || "").trim().slice(0, 20) || getMyName();
   if (!myName) { msg("আগে আপনার নাম লিখুন"); $("v137-name").focus(); return false; }
   try { localStorage.setItem("eLudu_friend_name", myName); } catch (e) {}
   return true;
@@ -262,10 +296,41 @@ function joinFromMessage(code) {
   msg("নাম লিখে ‘কোড দিয়ে জয়েন’ চাপুন");
   $("v137-msg").style.color = "#1769cf";
 }
+function getMyName() {
+  if (myName) return myName;
+  try { myName = (localStorage.getItem("eLudu_friend_name") || "").trim(); } catch (e) {}
+  return myName;
+}
+function updateBadge() {
+  const badge = $("v139-chat-badge"); if (!badge) return;
+  const open = chatBox.style.display === "flex";
+  const roomArr = (roomData && roomData.chat) || [];
+  const lobbyArr = (lobbyData && lobbyData.chat) || [];
+  if (open && chatMode === "room") seenChatCount = roomArr.length;
+  if (open && chatMode === "lobby") seenLobbyCount = lobbyArr.length;
+  const unread = Math.max(0, roomArr.length - seenChatCount) +
+                 Math.max(0, lobbyArr.length - seenLobbyCount) +
+                 (pendingInvite ? 1 : 0);
+  badge.textContent = unread > 9 ? "৯+" : String(unread);
+  badge.style.display = unread > 0 ? "flex" : "none";
+}
 function renderMsgTop() {
   const top = $("v138-msg-top"); if (!top) return;
   top.innerHTML = "";
-  if (roomCode) {
+  /* V140 tabs: 🌍 লবি (সবসময়) | ❤️ রুম */
+  const tabs = document.createElement("div"); tabs.className = "v140-tabs";
+  const lt = document.createElement("button"); lt.type = "button";
+  lt.className = "v140-tab" + (chatMode === "lobby" ? " sel" : "");
+  lt.textContent = "🌍 লবি মেসেজ";
+  lt.addEventListener("click", () => { chatMode = "lobby"; startLobby(); renderMsgTop(); renderChat(); });
+  const rt = document.createElement("button"); rt.type = "button";
+  rt.className = "v140-tab" + (chatMode === "room" ? " sel" : "");
+  rt.textContent = roomCode ? "❤️ রুম " + roomCode : "❤️ রুম";
+  rt.disabled = !roomCode;
+  rt.addEventListener("click", () => { chatMode = "room"; renderMsgTop(); renderChat(); });
+  tabs.appendChild(lt); tabs.appendChild(rt);
+  top.appendChild(tabs);
+  if (chatMode === "room" && roomCode) {
     const t = document.createElement("div");
     t.innerHTML = "<b>রুম কোড: " + roomCode + "</b> — লিংক/কোড বন্ধুকে পাঠান";
     const l = document.createElement("div"); l.className = "v137-link"; l.textContent = shareLink();
@@ -280,19 +345,46 @@ function renderMsgTop() {
     row.appendChild(sh); row.appendChild(cp);
     top.appendChild(t); top.appendChild(l); top.appendChild(row);
   } else {
-    top.innerHTML = "বন্ধুর <b>কোড বা লিংক</b> নিচে বসিয়ে পাঠান চাপলেই খেলায় ঢুকবেন।";
+    const t = document.createElement("div");
+    t.innerHTML = "নেট থাকলেই এখানে <b>মেসেজ, রুম কোড, লিংক</b> পাঠাতে পারবেন — যার অ্যাপ/ব্রাউজার খোলা আছে সে দেখতে পাবে, কোডের নিচের বোতামে চাপলেই খেলায় ঢুকবে।";
+    top.appendChild(t);
+    const fr = document.createElement("div");
+    fr.className = "v141-friends"; fr.id = "v141-friends-panel";
+    fr.style.maxHeight = "150px"; fr.style.overflow = "auto";
+    top.appendChild(fr);
+    friendsHTML(fr);
+    if (!getMyName()) {
+      const row = document.createElement("div"); row.id = "v140-lobby-name";
+      const inp = document.createElement("input");
+      inp.id = "v140-name-input"; inp.maxLength = 20; inp.placeholder = "আপনার নাম লিখুন";
+      const sv = document.createElement("button"); sv.type = "button"; sv.className = "v138-mini";
+      sv.textContent = "সেভ";
+      sv.addEventListener("click", () => {
+        const v = (inp.value || "").trim().slice(0, 20);
+        if (!v) { inp.focus(); return; }
+        myName = v;
+        try { localStorage.setItem("eLudu_friend_name", v); } catch (e) {}
+        renderMsgTop();
+      });
+      row.appendChild(inp); row.appendChild(sv);
+      top.appendChild(row);
+    }
   }
 }
 function renderChat() {
   const list = $("v137-chat-list"); list.innerHTML = "";
-  const chatArr = (roomData && roomData.chat) || [];
-  const badge = $("v139-chat-badge");
-  if (badge) {
-    const unread = chatBox.style.display === "flex" ? 0 : Math.max(0, chatArr.length - seenChatCount);
-    badge.textContent = unread > 9 ? "৯+" : String(unread);
-    badge.style.display = unread > 0 ? "flex" : "none";
+  const chatArr = chatMode === "room"
+    ? ((roomData && roomData.chat) || [])
+    : ((lobbyData && lobbyData.chat) || []);
+  updateBadge();
+  if (!chatArr.length) {
+    const d = document.createElement("div");
+    d.className = "v137-msg-line"; d.style.color = "#7a8aa0";
+    d.textContent = chatMode === "lobby"
+      ? "এখনো কোনো মেসেজ নেই — প্রথম মেসেজটা আপনিই পাঠান।"
+      : "রুমে এখনো কোনো মেসেজ নেই।";
+    list.appendChild(d);
   }
-  if (chatBox.style.display === "flex") seenChatCount = chatArr.length;
   chatArr.forEach(c => {
     const d = document.createElement("div");
     d.className = "v137-msg-line";
@@ -312,6 +404,220 @@ function renderChat() {
   list.scrollTop = list.scrollHeight;
 }
 
+/* ---------- V141 saved friends, presence, code-free invites ---------- */
+const inviteBox = document.createElement("div");
+inviteBox.id = "v141-invite";
+inviteBox.innerHTML = `<div id="v141-invite-card"><p id="v141-invite-text"></p>
+<div class="v137-row"><button type="button" class="v137-big" id="v141-invite-join" style="margin-top:0">🎲 জয়েন</button>
+<button type="button" class="v137-ghost" id="v141-invite-later" style="margin-top:0;flex:1">পরে</button></div></div>`;
+document.body.appendChild(inviteBox);
+
+function loadFriends() {
+  try { return JSON.parse(localStorage.getItem("eLudu_saved_friends") || "[]"); }
+  catch (e) { return []; }
+}
+function storeFriends(list) {
+  try { localStorage.setItem("eLudu_saved_friends", JSON.stringify(list.slice(0, 50))); } catch (e) {}
+}
+/* Anyone who plays in a room with me is auto-saved as a friend. */
+function saveFriendsFromRoom(players) {
+  if (!myUid || !players || players.length < 2) return;
+  const list = loadFriends();
+  let changed = false;
+  players.forEach(p => {
+    if (!p.uid || p.uid === myUid) return;
+    const old = list.find(f => f.uid === p.uid);
+    if (old) { if (old.name !== p.name) { old.name = p.name; changed = true; } }
+    else { list.unshift({ uid: p.uid, name: p.name, at: Date.now() }); changed = true; }
+  });
+  if (changed) { storeFriends(list); renderFriends(); }
+}
+const presenceCache = {}; /* uid -> {at, fetched} */
+async function friendOnline(uid) {
+  const c = presenceCache[uid];
+  if (c && Date.now() - c.fetched < 30000) return Date.now() - c.at < 90000;
+  try {
+    await ensureAuth();
+    const snap = await FB.getDoc(FB.doc(db, "ludorooms", "presence_" + uid));
+    const at = snap.exists() ? (snap.data().at || 0) : 0;
+    presenceCache[uid] = { at, fetched: Date.now() };
+    return Date.now() - at < 90000;
+  } catch (e) { return false; }
+}
+function friendsHTML(container) {
+  const list = loadFriends();
+  container.innerHTML = "";
+  const h = document.createElement("h3");
+  h.textContent = "👥 সেভ করা বন্ধু";
+  container.appendChild(h);
+  if (!list.length) {
+    const d = document.createElement("div");
+    d.className = "v141-none";
+    d.textContent = "কারো সাথে একবার খেললেই তার নাম এখানে সেভ হয়ে থাকবে — পরে কোড ছাড়াই ডাকতে পারবেন।";
+    container.appendChild(d);
+    return;
+  }
+  list.forEach(f => {
+    const row = document.createElement("div"); row.className = "v141-friend";
+    const dot = document.createElement("span"); dot.textContent = "⚪"; dot.title = "অফলাইন";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = f.name;
+    const call = document.createElement("button");
+    call.type = "button"; call.className = "v141-call"; call.textContent = "🎲 ডাকুন";
+    call.addEventListener("click", () => inviteFriend(f, call));
+    const del = document.createElement("button");
+    del.type = "button"; del.className = "v141-del"; del.textContent = "🗑";
+    del.title = "মুছে ফেলুন";
+    del.addEventListener("click", () => {
+      storeFriends(loadFriends().filter(x => x.uid !== f.uid));
+      renderFriends();
+    });
+    row.appendChild(dot); row.appendChild(nm); row.appendChild(call); row.appendChild(del);
+    container.appendChild(row);
+    friendOnline(f.uid).then(on => {
+      dot.textContent = on ? "🟢" : "⚪";
+      dot.title = on ? "অনলাইন" : "অফলাইন";
+    });
+  });
+}
+function renderFriends() {
+  const home = $("v141-friends-home");
+  if (home) friendsHTML(home);
+  const panel = $("v141-friends-panel");
+  if (panel) friendsHTML(panel);
+}
+/* Invite without code: reuse my waiting room or create one, then drop
+   the invite into the friend's inbox doc (ludorooms rules already allow). */
+async function inviteFriend(friend, btn) {
+  if (!getMyName()) {
+    window.openFriendLudo();
+    msg("আগে আপনার নাম লিখুন, তারপর ডাকুন");
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "ডাকা হচ্ছে…"; }
+  try {
+    await ensureAuth();
+    let code = (roomCode && roomData && roomData.status === "waiting") ? roomCode : null;
+    if (!code) {
+      code = await createRoom();
+      if (!code) throw new Error("রুম তৈরি হয়নি");
+    }
+    const entry = { fromName: myName, fromUid: myUid, code, at: Date.now(),
+                    id: myUid + "-" + Date.now() };
+    await FB.setDoc(FB.doc(db, "ludorooms", "inbox_" + friend.uid),
+      { invites: FB.arrayUnion(entry) }, { merge: true });
+    if (btn) btn.textContent = "ডাকা হয়েছে ✓";
+    msg(friend.name + "-কে ডাকা হয়েছে — তিনি জয়েন চাপলেই খেলায় ঢুকবেন");
+    $("v137-msg").style.color = "#128a3e";
+    window.openFriendLudo();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = "🎲 ডাকুন"; }
+    msg("ডাকা যায়নি: " + (e.message || e.code || e));
+  }
+}
+/* Presence heartbeat (~30s) + inbox polling ride along with the lobby. */
+let presenceTimer = null;
+async function heartbeat() {
+  try {
+    await ensureAuth();
+    await FB.setDoc(FB.doc(db, "ludorooms", "presence_" + myUid),
+      { name: getMyName() || "", at: Date.now() }, { merge: true });
+  } catch (e) {}
+}
+function startPresence() {
+  if (presenceTimer) return;
+  heartbeat();
+  presenceTimer = setInterval(heartbeat, 30000);
+}
+let pendingInvite = null;
+function dismissedInvites() {
+  try { return JSON.parse(localStorage.getItem("eLudu_dismissed_invites") || "[]"); }
+  catch (e) { return []; }
+}
+function dismissInvite(id) {
+  const list = dismissedInvites(); list.push(id);
+  try { localStorage.setItem("eLudu_dismissed_invites", JSON.stringify(list.slice(-50))); } catch (e) {}
+}
+async function checkInbox() {
+  if (!myUid || !db) return;
+  try {
+    const snap = await FB.getDoc(FB.doc(db, "ludorooms", "inbox_" + myUid));
+    if (!snap.exists()) return;
+    const dismissed = dismissedInvites();
+    const fresh = (snap.data().invites || []).filter(i =>
+      i && i.code && i.fromUid !== myUid && !dismissed.includes(i.id) &&
+      Date.now() - (i.at || 0) < 30 * 60 * 1000);
+    if (!fresh.length || pendingInvite) return;
+    pendingInvite = fresh[fresh.length - 1];
+    /* Inviter becomes a saved friend too. */
+    saveFriendsFromRoom([{ uid: myUid }, { uid: pendingInvite.fromUid, name: pendingInvite.fromName }]);
+    $("v141-invite-text").textContent =
+      "🎲 " + pendingInvite.fromName + " আপনাকে খেলায় ডাকছে — জয়েন করবেন?";
+    inviteBox.style.display = "flex";
+    updateBadge();
+  } catch (e) {}
+}
+
+/* ---------- V140 global lobby (always on with internet) ---------- */
+function onLobbyData(data) {
+  lobbyData = data || { chat: [] };
+  if (chatMode === "lobby") renderChat(); else updateBadge();
+  /* keep lobby capped at ~50 messages */
+  const arr = lobbyData.chat || [];
+  if (arr.length > 80 && db) {
+    FB.updateDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: arr.slice(-50) }).catch(() => {});
+  }
+}
+async function startLobby() {
+  if (lobbyStarted) return;
+  lobbyStarted = true;
+  try {
+    await ensureAuth();
+    const ref = FB.doc(db, "ludorooms", LOBBY_ID);
+    const snap = await FB.getDoc(ref);
+    if (!snap.exists()) {
+      await FB.setDoc(ref, { chat: [], createdAt: FB.serverTimestamp() });
+    } else {
+      onLobbyData(snap.data());
+      seenLobbyCount = ((snap.data() && snap.data().chat) || []).length;
+      updateBadge();
+    }
+    lobbyUnsub = FB.onSnapshot(ref, s => { if (s.exists()) onLobbyData(s.data()); },
+      err => {
+        console.warn("[v140] lobby listener error, polling fallback", err);
+        setTimeout(() => { lobbyStarted = false; startLobby(); }, 3000);
+      });
+    startPresence(); /* V141 */
+    checkInbox();
+    lobbyPoll = setInterval(async () => {
+      if (!db) return;
+      try {
+        const s = await FB.getDoc(FB.doc(db, "ludorooms", LOBBY_ID));
+        if (s.exists()) onLobbyData(s.data());
+      } catch (e) {}
+      checkInbox(); /* V141: code-free invites */
+    }, 5000);
+  } catch (e) {
+    lobbyStarted = false;
+    console.warn("[v140] lobby start failed", e);
+  }
+}
+async function sendLobby(text) {
+  if (!getMyName()) {
+    renderMsgTop();
+    const inp = $("v140-name-input");
+    if (inp) inp.focus();
+    return false;
+  }
+  await ensureAuth();
+  const entry = { name: myName, text, at: Date.now(), id: myUid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) };
+  if (!lobbyData) lobbyData = { chat: [] };
+  lobbyData.chat = (lobbyData.chat || []).concat([entry]);
+  seenLobbyCount = lobbyData.chat.length;
+  renderChat();
+  await FB.updateDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: FB.arrayUnion(entry) });
+  return true;
+}
+
 function onRoomData(data) {
   const prevPlayers = knownPlayerUids;
   roomData = data;
@@ -328,6 +634,7 @@ function onRoomData(data) {
     });
   }
   knownPlayerUids = players.map(p => ({ uid: p.uid, name: p.name }));
+  saveFriendsFromRoom(players); /* V141 */
   if (roomData.status === "waiting") { showRoom(); renderPlayers(); }
   renderChat();
   if (roomData.status === "playing" && roomData.state) {
@@ -421,7 +728,7 @@ async function createRoom() {
       if (!snap.exists()) code = cand;
     }
     if (!code) throw new Error("কোড বানানো যাচ্ছে না, আবার চেষ্টা করুন");
-    roomCode = code; myColor = "blue"; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
+    roomCode = code; myColor = "blue"; chatMode = "room"; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
     await FB.setDoc(FB.doc(db, "ludorooms", code), {
       createdAt: FB.serverTimestamp(), hostUid: myUid, maxPlayers: createCount,
       status: "waiting",
@@ -429,10 +736,12 @@ async function createRoom() {
       seq: 0, state: null, updatedBy: myUid, chat: []
     });
     listenRoom();
+    return code;
   } catch (e) {
     msg("রুম তৈরি হয়নি: " + (e.code === "permission-denied"
       ? "সার্ভার অনুমতি এখনো চালু হয়নি" : (e.message || e.code || e)));
   } finally { busy(false); }
+  return null;
 }
 
 async function joinRoom(code) {
@@ -469,7 +778,7 @@ async function joinRoom(code) {
     } else {
       myColor = already.color;
     }
-    roomCode = code; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
+    roomCode = code; chatMode = "room"; gameStarted = false; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
     listenRoom();
   } catch (e) {
     msg("জয়েন হয়নি: " + (e.code === "permission-denied"
@@ -521,7 +830,7 @@ async function leaveRoom() {
   } catch (e) {}
   if (unsubRoom) { unsubRoom(); unsubRoom = null; }
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  roomCode = null; roomData = null; myColor = null; gameStarted = false;
+  roomCode = null; roomData = null; myColor = null; chatMode = "lobby"; gameStarted = false;
   knownPlayerUids = null; seenChatCount = 0;
   window.v137OnlineActive = false;
   chatBox.style.display = "none"; renderMsgTop();
@@ -546,6 +855,18 @@ async function confirmLeave() {
 }
 $("v137-leave").addEventListener("click", async () => {
   if (await confirmLeave()) { await leaveRoom(); wrap.style.display = "none"; }
+});
+$("v141-invite-join").addEventListener("click", () => {
+  const inv = pendingInvite; pendingInvite = null;
+  inviteBox.style.display = "none"; updateBadge();
+  if (!inv) return;
+  dismissInvite(inv.id);
+  joinFromMessage(inv.code);
+});
+$("v141-invite-later").addEventListener("click", () => {
+  if (pendingInvite) dismissInvite(pendingInvite.id);
+  pendingInvite = null;
+  inviteBox.style.display = "none"; updateBadge();
 });
 $("v139-confirm-ok").addEventListener("click", () => closeConfirm(true));
 $("v139-confirm-cancel").addEventListener("click", () => closeConfirm(false));
@@ -590,7 +911,7 @@ $("v138-chat-x").addEventListener("click", () => { chatBox.style.display = "none
 chatBtn.addEventListener("click", () => {
   chatBox.style.display = chatBox.style.display === "flex" ? "none" : "flex";
   if (chatBox.style.display === "flex") {
-    seenChatCount = ((roomData && roomData.chat) || []).length;
+    startLobby();
     renderMsgTop(); renderChat();
   }
 });
@@ -599,9 +920,19 @@ $("v137-chat-form").addEventListener("submit", async ev => {
   const input = $("v137-chat-input");
   const text = (input.value || "").trim().slice(0, 200);
   if (!text) return;
-  if (!roomCode) {
-    const code = extractRoomCode(text);
-    if (code) { input.value = ""; joinFromMessage(code); }
+  if (chatMode === "lobby" || !roomCode) {
+    input.value = "";
+    try {
+      const ok = await sendLobby(text);
+      if (!ok) input.value = text;
+    } catch (e) {
+      console.warn("[v140] lobby send failed", e);
+      const list = $("v137-chat-list");
+      const d = document.createElement("div");
+      d.className = "v137-msg-line"; d.style.color = "#c62828";
+      d.textContent = "⚠️ মেসেজ যায়নি — ইন্টারনেট দেখে আবার পাঠান";
+      list.appendChild(d); list.scrollTop = list.scrollHeight;
+    }
     return;
   }
   input.value = "";
@@ -627,8 +958,15 @@ window.openFriendLudo = function () {
     $("v137-home-view").style.display = "block";
   }
   msg("");
+  renderFriends(); /* V141 */
   wrap.style.display = "flex";
 };
+
+/* V140: lobby message stays on whenever internet is available —
+   start quietly after load so new messages badge the 💬 button
+   even on home / local game screens. */
+setTimeout(() => { if (navigator.onLine !== false) startLobby(); }, 3000);
+window.addEventListener("online", () => startLobby());
 
 /* Browser guest link: ?room=CODE opens the friend modal prefilled. */
 try {

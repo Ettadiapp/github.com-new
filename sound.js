@@ -23,6 +23,7 @@
   };
 
   const pools = Object.create(null);
+  const fileBroken = Object.create(null); /* V140: 404/missing sound files (browser) */
   const custom = Object.create(null);
   let audioContext = null;
   let unlocked = false;
@@ -38,11 +39,14 @@
     } catch (_) { return null; }
   }
 
-  function createAudio(src) {
+  function createAudio(src, name) {
     const a = new Audio();
     a.preload = 'auto';
     a.src = src;
     a.setAttribute('playsinline', '');
+    /* V140: browser play has no sounds/ folder on the server yet —
+       remember the failure so the synth fallback plays instantly. */
+    a.addEventListener('error', function () { if (name) fileBroken[name] = true; });
     return a;
   }
 
@@ -50,7 +54,7 @@
     if (!pools[name]) {
       pools[name] = [];
       const count = name === 'move' ? 6 : 3;
-      for (let i = 0; i < count; i++) pools[name].push(createAudio(FILES[name]));
+      for (let i = 0; i < count; i++) pools[name].push(createAudio(FILES[name], name));
     }
     return pools[name];
   }
@@ -87,34 +91,86 @@
     } catch (_) { return false; }
   }
 
-  function synthFallback(name, volume) {
+  function tone(ctx, freq, freq2, at, dur, type, vol) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, at);
+    if (freq2 && freq2 !== freq) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq2), at + dur);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.02);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(at); o.stop(at + dur + 0.04);
+  }
+  function noiseBurst(ctx, at, dur, vol, freq) {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+    f.frequency.value = freq || 1800; f.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f); f.connect(g); g.connect(ctx.destination);
+    src.start(at);
+  }
+  /* V140: full synth set used only when the real sound file is
+     missing (browser without sounds/ folder). App files unchanged. */
+  function synthNow(name, volume) {
     const ctx = getContext();
-    if (!ctx || ctx.state === 'suspended') return false;
-    const map = {
-      dice: [210, 560, 0.16, 'square'],
-      exit: [330, 660, 0.18, 'sine'],
-      move: [440, 520, 0.07, 'triangle'],
-      capture: [180, 90, 0.25, 'sawtooth'],
-      safe: [520, 780, 0.18, 'sine'],
-      back: [460, 250, 0.18, 'triangle'],
-      home: [523, 1046, 0.30, 'sine'],
-      victory: [523, 1046, 0.65, 'sine'],
-      gameover: [440, 110, 0.70, 'triangle']
-    };
-    const p = map[name] || [440, 660, 0.15, 'sine'];
+    if (!ctx) return false;
+    const v = Math.min(0.22, Math.max(0.03, volume * 0.24));
+    const t = ctx.currentTime;
     try {
-      const now = ctx.currentTime;
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = p[3];
-      o.frequency.setValueAtTime(p[0], now);
-      o.frequency.exponentialRampToValueAtTime(Math.max(40, p[1]), now + p[2]);
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(Math.min(0.16, volume * 0.18), now + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + p[2] + 0.02);
-      o.connect(g); g.connect(ctx.destination);
-      o.start(now); o.stop(now + p[2] + 0.03);
+      switch (name) {
+        case 'dice': /* rattle */
+          for (let i = 0; i < 6; i++) noiseBurst(ctx, t + i * 0.07, 0.05, v * 0.9, 1400 + Math.random() * 1200);
+          tone(ctx, 300, 180, t + 0.42, 0.09, 'triangle', v * 0.7);
+          break;
+        case 'move': tone(ctx, 520, 700, t, 0.07, 'triangle', v * 0.8); break;
+        case 'capture':
+          noiseBurst(ctx, t, 0.16, v, 700);
+          tone(ctx, 320, 90, t, 0.28, 'sawtooth', v);
+          break;
+        case 'back': tone(ctx, 520, 260, t, 0.2, 'triangle', v); break;
+        case 'safe':
+          tone(ctx, 660, 660, t, 0.12, 'sine', v);
+          tone(ctx, 880, 880, t + 0.1, 0.18, 'sine', v);
+          break;
+        case 'exit':
+          tone(ctx, 440, 440, t, 0.1, 'sine', v);
+          tone(ctx, 660, 660, t + 0.09, 0.16, 'sine', v);
+          break;
+        case 'home': case 'victory':
+          [523, 659, 784, 1046].forEach((f, i) => tone(ctx, f, f, t + i * 0.13, 0.24, 'sine', v));
+          break;
+        case 'gameover':
+          [440, 349, 262, 196].forEach((f, i) => tone(ctx, f, f, t + i * 0.18, 0.26, 'triangle', v));
+          break;
+        case 'open':
+          tone(ctx, 392, 784, t, 0.24, 'sine', v * 0.8);
+          tone(ctx, 523, 1046, t + 0.05, 0.28, 'triangle', v * 0.7);
+          break;
+        default: tone(ctx, 440, 660, t, 0.15, 'sine', v);
+      }
       return true;
     } catch (_) { return false; }
+  }
+  function synthFallback(name, volume) {
+    const ctx = getContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      /* V140: resume first, then play — previously the sound was
+         silently dropped while the context was still suspended. */
+      try {
+        const p = ctx.resume();
+        if (p && p.then) { p.then(() => synthNow(name, volume)).catch(() => {}); return true; }
+      } catch (_) {}
+      return false;
+    }
+    return synthNow(name, volume);
   }
 
   function unlock() {
@@ -152,7 +208,7 @@
       } catch (_) {}
     }
 
-    if (!FILES[name]) return synthFallback(name, vol);
+    if (!FILES[name] || fileBroken[name]) return synthFallback(name, vol);
 
     try {
       const a = chooseAudio(name);
@@ -161,7 +217,7 @@
       a.currentTime = 0;
       const p = a.play();
       if (p && typeof p.then === 'function') {
-        p.catch(() => { synthFallback(name, vol); });
+        p.catch(() => { fileBroken[name] = true; synthFallback(name, vol); });
       }
       return true;
     } catch (_) {
@@ -177,6 +233,7 @@
 
   function playOpen() {
     if (!isEnabled() || openPlayed) return false;
+    if (fileBroken.open) { if (synthFallback('open', 0.9)) openPlayed = true; return true; }
     try {
       const a = chooseAudio('open');
       a.volume = 0.92;
@@ -185,8 +242,8 @@
       const p = a.play();
       if (p && typeof p.then === 'function') {
         p.then(() => { openPlayed = true; }).catch(() => {
-          // Mobile/WebView may reject the media element; use the unlocked WebAudio tone.
-          if (synthStart()) openPlayed = true;
+          fileBroken.open = true;
+          if (synthFallback('open', 0.9)) openPlayed = true;
         });
       } else {
         openPlayed = true;
