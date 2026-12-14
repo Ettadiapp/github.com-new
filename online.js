@@ -1,4 +1,4 @@
-/* ===== V142 auto-start + invite confirm / V141 ফ্রেন্ড অনলাইন (saved friends + invites) / V137 (room code + share link + browser play) =====
+/* ===== V143 persistent player identity + multi-invite + admin kick/add / V142 auto-start + invite confirm / V141 ফ্রেন্ড অনলাইন (saved friends + invites) / V137 (room code + share link + browser play) =====
    Completely free: uses the existing e-ludu Firebase project (Spark).
    Local / computer games are untouched; this module only activates
    when a friend room is created or joined. */
@@ -40,6 +40,16 @@ const COLOR_HEX = { blue: "#3287df", red: "#e52d2d", green: "#21b957", yellow: "
 const SHARE_BASE = "https://ettadiapp.github.io/github.com-new/eludu.html";
 
 let myUid = null;
+function getPlayerId() {
+  try {
+    let id = localStorage.getItem("eLudu_player_id");
+    if (!id) {
+      id = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem("eLudu_player_id", id);
+    }
+    return id;
+  } catch (e) { return "p" + Math.random().toString(36).slice(2, 12); }
+}
 let myName = "";
 let myColor = null;
 let roomCode = null;
@@ -137,6 +147,10 @@ css.textContent = `
 #menu-trigger{flex:none}
 #v142-dl-hint{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:2147483670;width:min(92vw,340px);background:#17243b;color:#fff;font-family:Arial,sans-serif;font-size:14px;font-weight:700;text-align:center;padding:12px 14px;border-radius:14px;box-shadow:0 12px 35px rgba(0,0,0,.4);display:none}
 /* V141 saved friends + invite popup */
+.v143-presence-dot{width:15px;height:15px;border-radius:50%;background:#c9d6ea;flex:none;box-shadow:inset 0 0 0 2px #fff,0 0 0 1.5px #b9c8dd}
+.v143-presence-dot.on{background:#21b957;box-shadow:inset 0 0 0 2px #fff,0 0 0 1.5px #128a3e,0 0 8px rgba(33,185,87,.8)}
+.v143-check{width:22px;height:22px;flex:none;accent-color:#128a3e}
+.v143-kick{margin-left:8px;width:28px;height:28px;border:1.5px solid #f3c2c2;border-radius:8px;background:#fdecec;font-size:12px;cursor:pointer;flex:none}
 .v141-friends{margin-top:12px}
 .v141-friends h3{margin:0 0 2px;font-size:15px;color:#22314a}
 .v141-friend{display:flex;align-items:center;gap:8px;padding:8px 10px;margin-top:7px;background:#fff;border:1.5px solid #e1eaf6;border-radius:12px;font-size:15px;font-weight:700;color:#22314a}
@@ -261,7 +275,11 @@ async function ensureAuth() {
   catch (e) { throw new Error("ইন্টারনেট সংযোগ লাগবে — অনলাইন খেলতে নেট চালু করুন"); }
   await FB.setPersistence(auth, FB.browserLocalPersistence);
   if (!auth.currentUser) await FB.signInAnonymously(auth);
-  myUid = auth.currentUser.uid;
+  /* V143: identity = persistent player ID, NOT the anonymous-auth uid.
+     Auth uid changes across app/browser/reinstall, which made saved
+     friends, presence dots and invites go stale (dot never green,
+     invite never arrived). Auth is only for Firestore rules. */
+  myUid = getPlayerId();
   return myUid;
 }
 function readName() {
@@ -280,6 +298,29 @@ function showRoom() {
   renderMsgTop();
   msg("");
 }
+async function kickPlayer(p) {
+  if (!roomData || roomData.hostUid !== myUid || p.uid === myUid) return;
+  if (!(await askConfirm(p.name + "-কে খেলা থেকে বাদ দেবেন?"))) return;
+  try {
+    const players = (roomData.players || []).filter(x => x.uid !== p.uid);
+    const patch = { players,
+      chat: FB.arrayUnion({ name: "📢", text: "❌ " + p.name + "-কে খেলা থেকে বাদ দেওয়া হয়েছে", at: Date.now(), sys: true, id: myUid + "-" + Date.now() }) };
+    if (roomData.status === "playing" && roomData.state) {
+      const s = JSON.parse(roomData.state);
+      const idx = s.activePlayers.indexOf(p.color);
+      if (idx >= 0) {
+        s.activePlayers.splice(idx, 1);
+        if (s.currentPlayerIndex >= s.activePlayers.length) s.currentPlayerIndex = 0;
+        else if (idx < s.currentPlayerIndex) s.currentPlayerIndex--;
+        s.hasRolled = false; s.bonusTurn = false;
+      }
+      if (s.tokens[p.color]) s.tokens[p.color] = s.tokens[p.color].map(t => ({ ...t, pos: -1, loopBack: false }));
+      patch.state = JSON.stringify(s);
+      patch.seq = (roomData.seq || 0) + 1; patch.updatedBy = myUid;
+    }
+    await FB.updateDoc(FB.doc(db, "ludorooms", roomCode), patch);
+  } catch (e) { msg("বাদ দেওয়া যায়নি: " + (e.message || e.code || e)); }
+}
 function renderPlayers() {
   const list = $("v137-players"); list.innerHTML = "";
   (roomData.players || []).forEach(p => {
@@ -288,6 +329,13 @@ function renderPlayers() {
     d.innerHTML = `<span class="v137-dot" style="background:${COLOR_HEX[p.color]}"></span>` +
       `<span></span><span style="margin-left:auto;color:#7a8aa0;font-size:13px">${COLOR_BN[p.color]}${p.uid === myUid ? " (আপনি)" : ""}</span>`;
     d.children[1].textContent = p.name;
+    if (roomData.hostUid === myUid && p.uid !== myUid) {
+      const kb = document.createElement("button");
+      kb.type = "button"; kb.className = "v143-kick"; kb.textContent = "❌";
+      kb.title = "বাদ দিন";
+      kb.addEventListener("click", () => kickPlayer(p));
+      d.appendChild(kb);
+    }
     list.appendChild(d);
   });
   const isHost = roomData.hostUid === myUid;
@@ -363,6 +411,34 @@ function renderMsgTop() {
     });
     row.appendChild(sh); row.appendChild(cp);
     top.appendChild(t); top.appendChild(l); top.appendChild(row);
+    /* V143 admin: player list, kick, add new player mid-game. */
+    const plist = document.createElement("div");
+    (roomData && roomData.players || []).forEach(p => {
+      const r = document.createElement("div");
+      r.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:6px;font-weight:700";
+      const dot = document.createElement("span");
+      dot.className = "v137-dot"; dot.style.background = COLOR_HEX[p.color];
+      dot.style.width = "14px"; dot.style.height = "14px";
+      const nm = document.createElement("span"); nm.textContent = p.name + (p.uid === myUid ? " (আপনি)" : "");
+      r.appendChild(dot); r.appendChild(nm);
+      if (roomData.hostUid === myUid && p.uid !== myUid) {
+        const kb = document.createElement("button");
+        kb.type = "button"; kb.className = "v143-kick"; kb.textContent = "❌ বাদ";
+        kb.style.width = "auto"; kb.style.padding = "0 8px"; kb.style.marginLeft = "auto";
+        kb.addEventListener("click", () => kickPlayer(p));
+        r.appendChild(kb);
+      }
+      plist.appendChild(r);
+    });
+    top.appendChild(plist);
+    if (roomData && roomData.hostUid === myUid && (roomData.players || []).length < 4) {
+      const add = document.createElement("button");
+      add.type = "button"; add.className = "v138-mini";
+      add.style.cssText = "width:100%;margin-top:8px;background:#21b957";
+      add.textContent = "➕ নতুন প্লেয়ার যোগ করুন (সেভ করা বন্ধু ডাকুন)";
+      add.addEventListener("click", () => { chatBox.style.display = "none"; window.openFriendLudo(); });
+      top.appendChild(add);
+    }
   } else {
     const t = document.createElement("div");
     t.innerHTML = "নেট থাকলেই এখানে <b>মেসেজ, রুম কোড, লিংক</b> পাঠাতে পারবেন — যার অ্যাপ/ব্রাউজার খোলা আছে সে দেখতে পাবে, কোডের নিচের বোতামে চাপলেই খেলায় ঢুকবে।";
@@ -432,8 +508,26 @@ inviteBox.innerHTML = `<div id="v141-invite-card"><p id="v141-invite-text"></p>
 document.body.appendChild(inviteBox);
 
 function loadFriends() {
-  try { return JSON.parse(localStorage.getItem("eLudu_saved_friends") || "[]"); }
-  catch (e) { return []; }
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem("eLudu_saved_friends") || "[]"); }
+  catch (e) { list = []; }
+  /* V143: dedupe by id and by name, keep most recent (fixes duplicates
+     created when a friend's old auth uid changed). */
+  const byKey = {};
+  list.forEach(f => {
+    if (!f || !f.uid || !f.name) return;
+    [f.uid, "name:" + f.name].forEach(k => {
+      if (!byKey[k] || (f.at || 0) > (byKey[k].at || 0)) byKey[k] = f;
+    });
+  });
+  const seen = new Set(), out = [];
+  list.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).forEach(f => {
+    if (!f || !f.uid || !f.name || seen.has(f)) return;
+    if (byKey[f.uid] !== f || byKey["name:" + f.name] !== f) return;
+    seen.add(f); out.push(f);
+  });
+  if (out.length !== list.length) storeFriends(out);
+  return out;
 }
 function storeFriends(list) {
   try { localStorage.setItem("eLudu_saved_friends", JSON.stringify(list.slice(0, 50))); } catch (e) {}
@@ -445,8 +539,12 @@ function saveFriendsFromRoom(players) {
   let changed = false;
   players.forEach(p => {
     if (!p.uid || p.uid === myUid) return;
-    const old = list.find(f => f.uid === p.uid);
-    if (old) { if (old.name !== p.name) { old.name = p.name; changed = true; } }
+    const old = list.find(f => f.uid === p.uid) || list.find(f => f.name === p.name);
+    if (old) {
+      if (old.name !== p.name || old.uid !== p.uid) {
+        old.name = p.name; old.uid = p.uid; old.at = Date.now(); changed = true;
+      }
+    }
     else { list.unshift({ uid: p.uid, name: p.name, at: Date.now() }); changed = true; }
   });
   if (changed) { storeFriends(list); renderFriends(); }
@@ -454,7 +552,7 @@ function saveFriendsFromRoom(players) {
 const presenceCache = {}; /* uid -> {at, fetched} */
 async function friendOnline(uid) {
   const c = presenceCache[uid];
-  if (c && Date.now() - c.fetched < 30000) return Date.now() - c.at < 90000;
+  if (c && Date.now() - c.fetched < 12000) return Date.now() - c.at < 90000;
   try {
     await ensureAuth();
     const snap = await FB.getDoc(FB.doc(db, "ludorooms", "presence_" + uid));
@@ -478,7 +576,11 @@ function friendsHTML(container) {
   }
   list.forEach(f => {
     const row = document.createElement("div"); row.className = "v141-friend";
-    const dot = document.createElement("span"); dot.textContent = "⚪"; dot.title = "অফলাইন";
+    const dot = document.createElement("span");
+    dot.className = "v143-presence-dot"; dot.title = "অফলাইন";
+    const chk = document.createElement("input");
+    chk.type = "checkbox"; chk.className = "v143-check"; chk.dataset.uid = f.uid;
+    chk.title = "সিলেক্ট করুন";
     const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = f.name;
     const call = document.createElement("button");
     call.type = "button"; call.className = "v141-call"; call.textContent = "🎲 ডাকুন";
@@ -490,13 +592,26 @@ function friendsHTML(container) {
       storeFriends(loadFriends().filter(x => x.uid !== f.uid));
       renderFriends();
     });
-    row.appendChild(dot); row.appendChild(nm); row.appendChild(call); row.appendChild(del);
+    row.appendChild(chk); row.appendChild(dot); row.appendChild(nm); row.appendChild(call); row.appendChild(del);
     container.appendChild(row);
     friendOnline(f.uid).then(on => {
-      dot.textContent = on ? "🟢" : "⚪";
+      dot.classList.toggle("on", !!on);
       dot.title = on ? "অনলাইন" : "অফলাইন";
     });
   });
+  const selBtn = document.createElement("button");
+  selBtn.type = "button"; selBtn.className = "v137-big";
+  selBtn.style.height = "44px"; selBtn.style.fontSize = "15px";
+  selBtn.textContent = "🎲 সিলেক্ট করা বন্ধুদের ডাকুন";
+  selBtn.addEventListener("click", () => inviteSelected(container));
+  container.appendChild(selBtn);
+}
+function inviteSelected(container) {
+  const uids = Array.from(container.querySelectorAll(".v143-check:checked"))
+    .map(c => c.dataset.uid).slice(0, 3);
+  const list = loadFriends().filter(f => uids.includes(f.uid));
+  if (!list.length) { msg("আগে বন্ধু সিলেক্ট করুন (নামের পাশের বাক্সে টিক দিন)"); window.openFriendLudo(); return; }
+  inviteFriends(list, null);
 }
 function renderFriends() {
   const home = $("v141-friends-home");
@@ -506,7 +621,8 @@ function renderFriends() {
 }
 /* Invite without code: reuse my waiting room or create one, then drop
    the invite into the friend's inbox doc (ludorooms rules already allow). */
-async function inviteFriend(friend, btn) {
+async function inviteFriend(friend, btn) { return inviteFriends([friend], btn); }
+async function inviteFriends(friends, btn) {
   if (!getMyName()) {
     window.openFriendLudo();
     msg("আগে আপনার নাম লিখুন, তারপর ডাকুন");
@@ -515,17 +631,25 @@ async function inviteFriend(friend, btn) {
   if (btn) { btn.disabled = true; btn.textContent = "ডাকা হচ্ছে…"; }
   try {
     await ensureAuth();
+    /* V143: room size = invited + host, so auto-start fires when all accept. */
+    createCount = Math.min(4, friends.length + 1);
+    document.querySelectorAll(".v137-count").forEach(x =>
+      x.classList.toggle("sel", Number(x.dataset.n) === createCount));
     let code = (roomCode && roomData && roomData.status === "waiting") ? roomCode : null;
     if (!code) {
       code = await createRoom();
       if (!code) throw new Error("রুম তৈরি হয়নি");
+    } else if ((roomData.maxPlayers || 4) !== createCount) {
+      await FB.updateDoc(FB.doc(db, "ludorooms", code), { maxPlayers: createCount });
     }
-    const entry = { fromName: myName, fromUid: myUid, code, at: Date.now(),
-                    id: myUid + "-" + Date.now() };
-    await FB.setDoc(FB.doc(db, "ludorooms", "inbox_" + friend.uid),
-      { invites: FB.arrayUnion(entry) }, { merge: true });
+    for (const friend of friends) {
+      const entry = { fromName: myName, fromUid: myUid, code, at: Date.now(),
+                      id: myUid + "-" + Date.now() + "-" + friend.uid };
+      await FB.setDoc(FB.doc(db, "ludorooms", "inbox_" + friend.uid),
+        { invites: FB.arrayUnion(entry) }, { merge: true });
+    }
     if (btn) btn.textContent = "ডাকা হয়েছে ✓";
-    msg(friend.name + "-কে ডাকা হয়েছে — তিনি জয়েন চাপলেই খেলায় ঢুকবেন");
+    msg(friends.map(f => f.name).join(", ") + "-কে ডাকা হয়েছে — OK করলেই খেলায় ঢুকবেন, সবাই এলে খেলা নিজে থেকে শুরু হবে");
     $("v137-msg").style.color = "#128a3e";
     window.openFriendLudo();
   } catch (e) {
@@ -582,6 +706,13 @@ async function checkInbox() {
 /* ---------- V140 global lobby (always on with internet) ---------- */
 function onLobbyData(data) {
   lobbyData = data || { chat: [] };
+  /* V143: a saved friend seen in lobby with a new player id -> update. */
+  (lobbyData.chat || []).forEach(c => {
+    if (c && c.pid && c.name && c.pid !== myUid) {
+      const f = loadFriends().find(x => x.name === c.name && x.uid !== c.pid);
+      if (f) saveFriendsFromRoom([{ uid: myUid }, { uid: c.pid, name: c.name }]);
+    }
+  });
   if (chatMode === "lobby") renderChat(); else updateBadge();
   /* keep lobby capped at ~50 messages */
   const arr = lobbyData.chat || [];
@@ -631,7 +762,7 @@ async function sendLobby(text) {
     return false;
   }
   await ensureAuth();
-  const entry = { name: myName, text, at: Date.now(), id: myUid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) };
+  const entry = { name: myName, text, at: Date.now(), pid: myUid, id: myUid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) };
   if (!lobbyData) lobbyData = { chat: [] };
   lobbyData.chat = (lobbyData.chat || []).concat([entry]);
   seenLobbyCount = lobbyData.chat.length;
@@ -655,6 +786,18 @@ function onRoomData(data) {
       }
     });
   }
+  /* V143: I was removed by admin. */
+  if (prevPlayers && prevPlayers.find(p => p.uid === myUid) && !me && roomCode) {
+    knownPlayerUids = null;
+    if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    roomCode = null; roomData = null; myColor = null; chatMode = "lobby"; gameStarted = false;
+    window.v137OnlineActive = false;
+    alert("আপনাকে খেলা থেকে বাদ দেওয়া হয়েছে");
+    if (typeof window.openLudoHome === "function") window.openLudoHome();
+    renderMsgTop();
+    return;
+  }
   knownPlayerUids = players.map(p => ({ uid: p.uid, name: p.name }));
   saveFriendsFromRoom(players); /* V141 */
   if (roomData.status === "waiting") {
@@ -668,9 +811,21 @@ function onRoomData(data) {
         if (roomData && roomData.status === "waiting" &&
             (roomData.players || []).length >= (roomData.maxPlayers || 4)) autoStart();
       }, 5000);
+    } else if (players.length >= 2 && roomData.hostUid !== myUid) {
+      /* V143: sender may never open/start (e.g. maxPlayers=4 chosen,
+         only 2 joined). If host presence is stale, start without them
+         waiting — code join must go straight into the game. */
+      const codeAtJoin = roomCode;
+      setTimeout(async () => {
+        if (roomCode !== codeAtJoin || !roomData || roomData.status !== "waiting") return;
+        if ((roomData.players || []).length < 2) return;
+        const hostOn = await friendOnline(roomData.hostUid);
+        if (!hostOn) autoStart(true);
+      }, 8000);
     }
   }
   renderChat();
+  if (chatBox.style.display === "flex" && chatMode === "room") renderMsgTop();
   if (roomData.status === "playing" && roomData.state) {
     const board = document.getElementById("game-wrapper");
     if (!gameStarted || (board && board.style.display === "none")) startOnlineGame();
@@ -705,6 +860,22 @@ function listenRoom() {
   }, 4000);
 }
 
+function enterBoardWaiting(data) {
+  wrap.style.display = "none";
+  const setup = document.getElementById("standard-ludo-setup");
+  if (setup) setup.style.display = "none";
+  if (typeof window.openLudoHome === "function") window.openLudoHome();
+  try {
+    const players = (data && data.players) || (roomData && roomData.players) || [];
+    if (players.length && typeof window.v137ApplySnapshot === "function") {
+      applyingRemote = true;
+      window.v137ApplySnapshot(window.v137FreshSnapshot(players));
+      applyingRemote = false;
+    }
+  } catch (e) { applyingRemote = false; }
+  if (typeof updateLog === "function")
+    updateLog("❤️ রুমে ঢুকেছেন — সবাই জয়েন করলেই খেলা নিজে থেকে শুরু হবে");
+}
 function startOnlineGame() {
   gameStarted = true;
   window.v137OnlineActive = true;
@@ -802,25 +973,44 @@ async function joinRoom(code) {
       }
     }
     if (!already) {
-      if (data.status !== "waiting") { msg("খেলা ইতিমধ্যে শুরু হয়ে গেছে"); return; }
-      if (players.length >= (data.maxPlayers || 4)) { msg("রুম পূর্ণ হয়ে গেছে"); return; }
+      if (players.length >= 4) { msg("রুম পূর্ণ হয়ে গেছে"); return; }
+      if (data.status === "waiting" && players.length >= (data.maxPlayers || 4)) { msg("রুম পূর্ণ হয়ে গেছে"); return; }
       const used = players.map(p => p.color);
-      const color = colorsFor(data.maxPlayers || 4).find(c => !used.includes(c));
+      /* V143: mid-game add — any free colour. */
+      const color = (data.status === "playing"
+        ? ["blue", "red", "green", "yellow"]
+        : colorsFor(data.maxPlayers || 4)).find(c => !used.includes(c));
+      if (!color) { msg("রুম পূর্ণ হয়ে গেছে"); return; }
       players.push({ uid: myUid, name: myName, color });
-      await FB.updateDoc(ref, { players });
+      const patch = { players };
+      if (data.status === "playing" && data.state) {
+        try {
+          const s = JSON.parse(data.state);
+          if (!s.activePlayers.includes(color)) s.activePlayers.push(color);
+          s.playerNames = s.playerNames || {}; s.playerNames[color] = myName;
+          s.tokens[color] = [0, 1, 2, 3].map(id => ({ id, pos: -1, loopBack: false }));
+          patch.state = JSON.stringify(s);
+          patch.seq = (data.seq || 0) + 1; patch.updatedBy = myUid;
+          patch.chat = FB.arrayUnion({ name: "📢", text: "➕ " + myName + " খেলায় যোগ দিয়েছে", at: Date.now(), sys: true, id: myUid + "-" + Date.now() });
+        } catch (e) {}
+      }
+      await FB.updateDoc(ref, patch);
       myColor = color;
     } else {
       myColor = already.color;
     }
     roomCode = code; chatMode = "room"; gameStarted = false; autoStartRoom = null; lastSeenSeq = -1; lastSyncedHash = ""; knownPlayerUids = null; seenChatCount = 0;
     listenRoom();
+    /* V143: code + OK = straight onto the board, no waiting for the
+       sender to open/start. Board shows waiting state until start. */
+    if (data.status === "waiting") enterBoardWaiting(data);
   } catch (e) {
     msg("জয়েন হয়নি: " + (e.code === "permission-denied"
       ? "সার্ভার অনুমতি এখনো চালু হয়নি" : (e.message || e.code || e)));
   } finally { busy(false); }
 }
 
-async function autoStart() {
+async function autoStart(force) {
   if (!roomCode || autoStartRoom === roomCode) return;
   autoStartRoom = roomCode;
   const code = roomCode;
@@ -832,7 +1022,7 @@ async function autoStart() {
       const d = snap.data();
       const players = d.players || [];
       if (d.status !== "waiting" || players.length < 2 ||
-          players.length < (d.maxPlayers || 4)) return;
+          (!force && players.length < (d.maxPlayers || 4))) return;
       const json = JSON.stringify(window.v137FreshSnapshot(players));
       tx.update(ref, { status: "playing", state: json,
         seq: (d.seq || 0) + 1, updatedBy: myUid });
@@ -1019,6 +1209,10 @@ window.openFriendLudo = function () {
    start quietly after load so new messages badge the 💬 button
    even on home / local game screens. */
 setTimeout(() => { if (navigator.onLine !== false) startLobby(); }, 3000);
+/* V143: refresh presence dots every 15s while friend modal/panel open. */
+setInterval(() => {
+  if (wrap.style.display === "flex" || chatBox.style.display === "flex") renderFriends();
+}, 15000);
 window.addEventListener("online", () => startLobby());
 
 /* Browser guest link: ?room=CODE opens the friend modal prefilled. */
