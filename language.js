@@ -1,4 +1,5 @@
-/* V39: strict single-language UI engine (Bangla or English) */
+/* V145: online/message UI, codes, links, chat excluded from translation.
+   V39: strict single-language UI engine (Bangla or English) */
 (function () {
   'use strict';
   const KEY = 'ludo_king_classic_language_v36';
@@ -40,8 +41,18 @@
   let language = 'bn';
   let applying = false;
 
+  /* V145: NEVER translate the online/message UI, room codes, links or
+     chat text. The old engine rewrote "github.com-new" to
+     "github.com-নতুন" and room codes to Bengali digits, breaking
+     links, codes and messages on the user's phones. */
+  const NO_TRANSLATE = '[data-no-translate],#v137-friend,#v137-chat,#v141-invite,#v139-confirm,#v144-toast,#v142-dl-hint';
+  function excluded(el) {
+    return !!(el && el.closest && el.closest(NO_TRANSLATE));
+  }
   function translateNode(node) {
     if (!node || !node.nodeValue) return;
+    if (excluded(node.parentElement)) return;
+    if (/https?:\/\//.test(node.nodeValue)) return;
     let rec = textRecords.get(node);
     if (!rec) {
       rec = { original: node.nodeValue, translated: null };
@@ -56,6 +67,7 @@
 
   function translateAttr(el, name) {
     if (!el.hasAttribute(name)) return;
+    if (excluded(el)) return;
     let group = attrRecords.get(el);
     if (!group) { group = {}; attrRecords.set(el, group); }
     let rec = group[name];
@@ -77,6 +89,7 @@
       acceptNode(node) {
         const p = node.parentElement;
         if (!p || /^(SCRIPT|STYLE|NOSCRIPT)$/i.test(p.tagName)) return NodeFilter.FILTER_REJECT;
+        if (excluded(p)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });
@@ -111,9 +124,14 @@
   const nativeAlert = window.alert ? window.alert.bind(window) : null;
   const nativeConfirm = window.confirm ? window.confirm.bind(window) : null;
   const nativePrompt = window.prompt ? window.prompt.bind(window) : null;
-  if (nativeAlert) window.alert = message => nativeAlert(language === 'en' ? toEnglish(message) : toBangla(message));
-  if (nativeConfirm) window.confirm = message => nativeConfirm(language === 'en' ? toEnglish(message) : toBangla(message));
-  if (nativePrompt) window.prompt = (message, value) => nativePrompt(language === 'en' ? toEnglish(message) : toBangla(message), value);
+  const dialogText = message => {
+    const t = String(message == null ? '' : message);
+    if (/https?:\/\//.test(t) || /\d{6}/.test(t)) return t; /* V145: codes/links stay Latin */
+    return language === 'en' ? toEnglish(t) : toBangla(t);
+  };
+  if (nativeAlert) window.alert = message => nativeAlert(dialogText(message));
+  if (nativeConfirm) window.confirm = message => nativeConfirm(dialogText(message));
+  if (nativePrompt) window.prompt = (message, value) => nativePrompt(dialogText(message), value);
 
   function init() {
     try { language = localStorage.getItem(KEY) === 'en' ? 'en' : 'bn'; } catch(e) { language = 'bn'; }

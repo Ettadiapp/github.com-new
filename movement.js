@@ -246,7 +246,17 @@ function renderTokens() {
                     // from the centre, toward its lane mouth) goes
                     // Back directly — no popup. Lane only, all four
                     // courts; every other swipe moves as before.
-                    const v134BackDir = { blue:[0,1], green:[0,-1], red:[-1,0], yellow:[1,0] }[color];
+                    let v134BackDir = { blue:[0,1], green:[0,-1], red:[-1,0], yellow:[1,0] }[color];
+                    // V145: online board may be rotated (own court at
+                    // bottom) — rotate the screen drag-back direction
+                    // by the same angle so dragging away from centre
+                    // still means Back on the rotated board.
+                    if (v134BackDir && window.v145BoardRot) {
+                        const r = window.v145BoardRot * Math.PI / 180;
+                        const c = Math.round(Math.cos(r)), sn = Math.round(Math.sin(r));
+                        v134BackDir = [v134BackDir[0] * c - v134BackDir[1] * sn,
+                                       v134BackDir[0] * sn + v134BackDir[1] * c];
+                    }
                     if (v134BackDir && hasRolled && !isMoving &&
                         color === activePlayers[currentPlayerIndex] &&
                         t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t) &&

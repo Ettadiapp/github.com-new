@@ -1,4 +1,6 @@
-/* ===== V144 message everywhere + presence registry + silent invite / V143 persistent player identity + multi-invite + admin kick/add / V142 auto-start + invite confirm / V141 ফ্রেন্ড অনলাইন (saved friends + invites) / V137 (room code + share link + browser play) =====
+/* ===== V145 deep audit fix (digit/link corruption excluded, status line,
+   independent presence+inbox loop, name-addressed invites, board rotation
+   own court at bottom) / V144 message everywhere + presence registry + silent invite / V143 persistent player identity + multi-invite + admin kick/add / V142 auto-start + invite confirm / V141 ফ্রেন্ড অনলাইন (saved friends + invites) / V137 (room code + share link + browser play) =====
    Completely free: uses the existing e-ludu Firebase project (Spark).
    Local / computer games are untouched; this module only activates
    when a friend room is created or joined. */
@@ -38,6 +40,22 @@ function colorsFor(n) {
 const COLOR_BN = { blue: "নীল", red: "লাল", green: "সবুজ", yellow: "হলুদ" };
 const COLOR_HEX = { blue: "#3287df", red: "#e52d2d", green: "#21b957", yellow: "#f5c400" };
 const SHARE_BASE = "https://ettadiapp.github.io/github.com-new/eludu.html";
+/* V145: Bengali digits typed/pasted by the user must parse as Latin. */
+function normalizeDigits(t) {
+  return String(t == null ? "" : t).replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d));
+}
+/* V145 diagnostics shown in the message panel for screenshots. */
+let stNet = navigator.onLine !== false, stServer = false, stOnline = false;
+function renderStatus() {
+  const el = document.getElementById("v145-status");
+  if (!el) return;
+  el.textContent = "নেট " + (stNet ? "✅" : "❌") +
+    " · সার্ভার " + (stServer ? "✅" : "❌") +
+    " · অনলাইন " + (stOnline ? "✅" : "❌") +
+    (getMyName() ? " · " + getMyName() : " · নাম সেভ নেই");
+}
+window.addEventListener("online", () => { stNet = true; renderStatus(); });
+window.addEventListener("offline", () => { stNet = false; stOnline = false; renderStatus(); });
 
 let myUid = null;
 function getPlayerId() {
@@ -111,11 +129,12 @@ css.textContent = `
 #v137-msg{min-height:20px;margin-top:10px;text-align:center;font-size:14px;color:#c62828;font-weight:700}
 .v137-link{word-break:break-all;background:#eef4ff;border:1px dashed #9db9dd;border-radius:10px;padding:9px 11px;font-size:13px;color:#1769cf;margin-top:8px}
 #v137-chat-btn{width:48px;height:48px;min-width:48px;border-radius:50%;border:3px solid #fff;background:linear-gradient(135deg,#2f8cff,#1769cf);color:#fff;font-size:21px;box-shadow:0 6px 16px rgba(0,0,0,.3);cursor:pointer;margin-left:10px;vertical-align:middle}
-#v137-chat{position:fixed;right:8px;bottom:72px;z-index:2147483655;width:min(340px,calc(100vw - 16px));height:min(560px,86dvh);max-height:86dvh;display:none;flex-direction:column;background:#fff;border-radius:16px;box-shadow:0 16px 45px rgba(0,0,0,.35);overflow:hidden;font-family:Arial,sans-serif}
+#v137-chat{position:fixed;right:8px;bottom:72px;z-index:2147483655;width:min(340px,calc(100vw - 16px));height:min(560px,86vh);height:min(560px,86dvh);max-height:86vh;max-height:86dvh;display:none;flex-direction:column;background:#fff;border-radius:16px;box-shadow:0 16px 45px rgba(0,0,0,.35);overflow:hidden;font-family:Arial,sans-serif}
 #v137-chat-head{background:#1769cf;color:#fff;font-weight:800;padding:10px 14px;font-size:15px;display:flex;align-items:center;justify-content:space-between;flex:none}
 .v138-x{position:absolute;top:10px;right:10px;width:34px;height:34px;border:0;border-radius:50%;background:#fdecec;color:#c62828;font-size:16px;font-weight:900;cursor:pointer;line-height:1}
 #v138-chat-x{border:0;background:rgba(255,255,255,.2);color:#fff;width:28px;height:28px;border-radius:50%;font-size:13px;font-weight:900;cursor:pointer;line-height:1}
-#v138-msg-top{padding:10px 12px;background:#eef4ff;border-bottom:1px solid #dbe7f7;font-size:13px;color:#22314a;overflow-y:auto;flex:0 1 auto;max-height:58%;-webkit-overflow-scrolling:touch}
+#v138-msg-top{padding:10px 12px;background:#eef4ff;border-bottom:1px solid #dbe7f7;font-size:13px;color:#22314a;overflow-y:auto;flex:0 1 auto;max-height:46%;-webkit-overflow-scrolling:touch}
+#v145-status{flex:none;padding:5px 12px;background:#fff8e1;border-bottom:1px solid #f0dfae;font-size:12px;font-weight:700;color:#6b5a1e;text-align:center}
 #v138-msg-top .v137-link{margin-top:6px}
 .v138-mini{height:36px;padding:0 14px;border:0;border-radius:9px;background:#1769cf;color:#fff;font-weight:800;font-size:13px;cursor:pointer}
 .v138-join-link{display:inline-block;margin-top:4px;padding:6px 12px;border:0;border-radius:9px;background:#21b957;color:#fff;font-weight:800;font-size:13px;cursor:pointer}
@@ -166,16 +185,29 @@ css.textContent = `
 #v141-invite{position:fixed;inset:0;z-index:2147483660;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(6,16,34,.72);box-sizing:border-box;font-family:Arial,sans-serif}
 #v141-invite-card{width:min(100%,340px);background:#fff;border-radius:18px;padding:22px 18px;text-align:center;color:#17243b;box-shadow:0 18px 55px rgba(0,0,0,.35)}
 #v141-invite-card p{margin:0 0 16px;font-size:17px;font-weight:700}
-#v141-invite .v137-row button{flex:1}`;
+#v141-invite .v137-row button{flex:1}
+/* V145: online board rotation — my own court at the bottom on BOTH
+   phones (2P blue/green diagonal: guest board turns 180deg). Court
+   labels rotate with their court and stay readable; home counts and
+   stack badges counter-rotate. Token facing needs no change: it
+   already aims at the current court, which rotation moves with it. */
+#board{transition:transform .6s ease}
+body.v145-rot-90 #board{transform:rotate(90deg)}
+body.v145-rot-180 #board{transform:rotate(180deg)}
+body.v145-rot-270 #board{transform:rotate(270deg)}
+body.v145-rot-90 .center-home .home-count{transform:translate(-50%,-50%) rotate(-90deg)!important}
+body.v145-rot-180 .center-home .home-count{transform:translate(-50%,-50%) rotate(-180deg)!important}
+body.v145-rot-270 .center-home .home-count{transform:translate(-50%,-50%) rotate(-270deg)!important}`;
 document.head.appendChild(css);
 
 const wrap = document.createElement("div");
 wrap.id = "v137-friend";
+wrap.setAttribute("data-no-translate", "1"); /* V145 */
 wrap.innerHTML = `
 <div id="v137-card">
   <button type="button" class="v138-x" id="v138-friend-x" aria-label="বন্ধ করুন">❌</button>
   <h2>❤️ ফ্রেন্ড টু</h2>
-  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি</div>
+  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v145</div>
   <div id="v137-home-view">
     <label>আপনার নাম</label>
     <input id="v137-name" maxlength="20" placeholder="নাম লিখুন">
@@ -246,13 +278,16 @@ chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
 })();
 const chatBox = document.createElement("div");
 chatBox.id = "v137-chat";
-chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ</span><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
+chatBox.setAttribute("data-no-translate", "1"); /* V145 */
+chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v145</small></span><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
+<div id="v145-status"></div>
 <div id="v138-msg-top"></div><div id="v137-chat-list"></div>
 <form id="v137-chat-form"><input id="v137-chat-input" maxlength="200" placeholder="মেসেজ / কোড / লিংক লিখুন"><button id="v137-chat-send" type="submit">পাঠান</button></form>`;
 document.body.appendChild(chatBox);
 
 const confirmBox = document.createElement("div");
 confirmBox.id = "v139-confirm";
+confirmBox.setAttribute("data-no-translate", "1"); /* V145 */
 confirmBox.innerHTML = `<div id="v139-confirm-card"><p id="v139-confirm-text"></p>
 <div class="v137-row"><button type="button" class="v137-big" id="v139-confirm-ok" style="margin-top:0;background:linear-gradient(135deg,#e52d2d,#b71c1c)">হ্যাঁ, বের হবো</button>
 <button type="button" class="v137-ghost" id="v139-confirm-cancel" style="margin-top:0;flex:1">না, থাকবো</button></div></div>`;
@@ -275,7 +310,7 @@ function msg(t) { $("v137-msg").textContent = t || ""; }
 let toastTimer = null;
 function toast(t) {
   let el = document.getElementById("v144-toast");
-  if (!el) { el = document.createElement("div"); el.id = "v144-toast"; document.body.appendChild(el); }
+  if (!el) { el = document.createElement("div"); el.id = "v144-toast"; el.setAttribute("data-no-translate", "1"); document.body.appendChild(el); }
   el.textContent = t; el.style.display = "block";
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.style.display = "none"; }, 4000);
@@ -283,17 +318,25 @@ function toast(t) {
 function busy(on) {
   ["v137-create", "v137-join"].forEach(id => { const b = $(id); if (b) b.disabled = !!on; });
 }
+let authPromise = null;
 async function ensureAuth() {
-  try { await loadFirebase(); }
-  catch (e) { throw new Error("ইন্টারনেট সংযোগ লাগবে — অনলাইন খেলতে নেট চালু করুন"); }
-  await FB.setPersistence(auth, FB.browserLocalPersistence);
-  if (!auth.currentUser) await FB.signInAnonymously(auth);
+  if (myUid && auth && auth.currentUser) return myUid;
+  if (authPromise) return authPromise;
+  authPromise = (async () => {
+    try { await loadFirebase(); }
+    catch (e) { throw new Error("ইন্টারনেট সংযোগ লাগবে — অনলাইন খেলতে নেট চালু করুন"); }
+    try { await FB.setPersistence(auth, FB.browserLocalPersistence); } catch (e) {}
+    if (!auth.currentUser) await FB.signInAnonymously(auth);
+    stServer = true; renderStatus();
   /* V143: identity = persistent player ID, NOT the anonymous-auth uid.
      Auth uid changes across app/browser/reinstall, which made saved
      friends, presence dots and invites go stale (dot never green,
      invite never arrived). Auth is only for Firestore rules. */
-  myUid = getPlayerId();
-  return myUid;
+    myUid = getPlayerId();
+    return myUid;
+  })();
+  try { return await authPromise; }
+  catch (e) { authPromise = null; stServer = false; renderStatus(); throw e; }
 }
 function readName() {
   myName = ($("v137-name").value || "").trim().slice(0, 20) || getMyName();
@@ -363,7 +406,8 @@ function renderPlayers() {
       : "সবাই জয়েন করলেই খেলা নিজে থেকে শুরু হবে…");
 }
 function extractRoomCode(text) {
-  const m = String(text || "").match(/room=(\d{6})/) || String(text || "").match(/\b(\d{6})\b/);
+  const t = normalizeDigits(text); /* V145 */
+  const m = t.match(/room=(\d{6})/) || t.match(/\b(\d{6})\b/);
   return m ? m[1] : null;
 }
 function joinFromMessage(code) {
@@ -512,6 +556,7 @@ function renderChat() {
 /* ---------- V141 saved friends, presence, code-free invites ---------- */
 const inviteBox = document.createElement("div");
 inviteBox.id = "v141-invite";
+inviteBox.setAttribute("data-no-translate", "1"); /* V145 */
 inviteBox.innerHTML = `<div id="v141-invite-card"><p id="v141-invite-text"></p>
 <div class="v137-row"><button type="button" class="v137-big" id="v141-invite-join" style="margin-top:0">✅ OK, জয়েন</button>
 <button type="button" class="v137-ghost" id="v141-invite-later" style="margin-top:0;flex:1">পরে</button></div></div>`;
@@ -693,6 +738,12 @@ async function inviteFriends(friends, btn) {
                       id: myUid + "-" + Date.now() + "-" + targetId };
       await FB.setDoc(FB.doc(db, "ludorooms", "inbox_" + targetId),
         { invites: FB.arrayUnion(entry) }, { merge: true });
+      /* V145: name-addressed copy — reaches the friend even if their
+         saved player id is stale (the old invite-never-arrives bug). */
+      try {
+        await FB.setDoc(FB.doc(db, "ludorooms", "inbox_name_" + encodeURIComponent(friend.name)),
+          { invites: FB.arrayUnion(entry) }, { merge: true });
+      } catch (e) {}
       if (targetId !== friend.uid) {
         const list = loadFriends();
         const f2 = list.find(x => x.name === friend.name);
@@ -703,6 +754,16 @@ async function inviteFriends(friends, btn) {
     /* V144: NO code screen — stay on current page, small toast only.
        Host auto-enters board when invitee accepts / game starts
        (listenRoom handles status playing). */
+    /* V145 fallback channel: lobby message with join button, so the
+       invite is visible even if an inbox doc is missed. */
+    try {
+      const le = { name: myName, pid: myUid, at: Date.now(),
+        id: myUid + "-" + Date.now() + "-inv",
+        text: "🎲 " + friends.map(f => f.name).join(", ") +
+          "-কে খেলায় ডাকছি — কোড " + code + " " + SHARE_BASE + "?room=" + code };
+      await FB.setDoc(FB.doc(db, "ludorooms", LOBBY_ID),
+        { chat: FB.arrayUnion(le) }, { merge: true });
+    } catch (e) {}
     toast("📨 " + friends.map(f => f.name).join(", ") + "-কে ডাক পাঠানো হয়েছে");
     setTimeout(() => { if (btn) { btn.disabled = false; btn.textContent = "🎲 ডাকুন"; } }, 2500);
   } catch (e) {
@@ -721,7 +782,8 @@ async function heartbeat() {
     await FB.setDoc(FB.doc(db, "ludorooms", "presence_" + myUid),
       entry, { merge: true });
     presenceRegistry[myUid] = entry;
-  } catch (e) {}
+    stOnline = true; renderStatus(); /* V145 */
+  } catch (e) { stOnline = false; renderStatus(); }
 }
 function startPresence() {
   if (presenceTimer) return;
@@ -740,10 +802,19 @@ function dismissInvite(id) {
 async function checkInbox() {
   if (!myUid || !db) return;
   try {
-    const snap = await FB.getDoc(FB.doc(db, "ludorooms", "inbox_" + myUid));
-    if (!snap.exists()) return;
+    /* V145: id inbox + name inbox (stale-id proof). */
+    const boxes = ["inbox_" + myUid];
+    if (getMyName()) boxes.push("inbox_name_" + encodeURIComponent(getMyName()));
+    let all = [];
+    for (const b of boxes) {
+      try {
+        const snap = await FB.getDoc(FB.doc(db, "ludorooms", b));
+        if (snap.exists()) all = all.concat(snap.data().invites || []);
+      } catch (e) {}
+    }
+    if (!all.length) return;
     const dismissed = dismissedInvites();
-    const fresh = (snap.data().invites || []).filter(i =>
+    const fresh = all.filter(i =>
       i && i.code && i.fromUid !== myUid && !dismissed.includes(i.id) &&
       Date.now() - (i.at || 0) < 30 * 60 * 1000);
     if (!fresh.length || pendingInvite) return;
@@ -824,7 +895,13 @@ async function sendLobby(text) {
   lobbyData.chat = (lobbyData.chat || []).concat([entry]);
   seenLobbyCount = lobbyData.chat.length;
   renderChat();
-  await FB.updateDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: FB.arrayUnion(entry) });
+  try {
+    await FB.updateDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: FB.arrayUnion(entry) });
+  } catch (e) { /* V145: lobby doc may not exist yet */
+    await FB.setDoc(FB.doc(db, "ludorooms", LOBBY_ID),
+      { chat: FB.arrayUnion(entry) }, { merge: true });
+  }
+  stOnline = true; renderStatus();
   return true;
 }
 
@@ -850,6 +927,7 @@ function onRoomData(data) {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     roomCode = null; roomData = null; myColor = null; chatMode = "lobby"; gameStarted = false;
     window.v137OnlineActive = false;
+    clearBoardRotation(); /* V145 */
     alert("আপনাকে খেলা থেকে বাদ দেওয়া হয়েছে");
     if (typeof window.openLudoHome === "function") window.openLudoHome();
     renderMsgTop();
@@ -919,7 +997,21 @@ function listenRoom() {
   }, 4000);
 }
 
+/* V145: rotate the board so MY court is bottom-left on my phone.
+   Courts: blue BL(0) red TL(270) green TR(180) yellow BR(90). */
+const V145_ROT = { blue: 0, red: 270, green: 180, yellow: 90 };
+function applyBoardRotation() {
+  const rot = (roomCode && myColor && V145_ROT[myColor]) || 0;
+  window.v145BoardRot = rot;
+  [90, 180, 270].forEach(r =>
+    document.body.classList.toggle("v145-rot-" + r, rot === r));
+}
+function clearBoardRotation() {
+  window.v145BoardRot = 0;
+  [90, 180, 270].forEach(r => document.body.classList.remove("v145-rot-" + r));
+}
 function enterBoardWaiting(data) {
+  applyBoardRotation(); /* V145 */
   wrap.style.display = "none";
   const setup = document.getElementById("standard-ludo-setup");
   if (setup) setup.style.display = "none";
@@ -936,6 +1028,7 @@ function enterBoardWaiting(data) {
     updateLog("❤️ রুমে ঢুকেছেন — সবাই জয়েন করলেই খেলা নিজে থেকে শুরু হবে");
 }
 function startOnlineGame() {
+  applyBoardRotation(); /* V145 */
   gameStarted = true;
   window.v137OnlineActive = true;
   wrap.style.display = "none";
@@ -1000,6 +1093,8 @@ async function createRoom() {
       seq: 0, state: null, updatedBy: myUid, chat: []
     });
     listenRoom();
+    msg(""); /* V145: no stuck "রুম তৈরি হচ্ছে…" behind the panel */
+    if (silentInvite) wrap.style.display = "none";
     return code;
   } catch (e) {
     msg("রুম তৈরি হয়নি: " + (e.code === "permission-denied"
@@ -1010,7 +1105,7 @@ async function createRoom() {
 
 async function joinRoom(code) {
   if (!readName()) return;
-  code = String(code || "").replace(/\D/g, "");
+  code = normalizeDigits(code).replace(/\D/g, ""); /* V145 */
   if (code.length !== 6) { msg("৬ সংখ্যার কোড দিন"); return; }
   busy(true); msg("জয়েন হচ্ছে…");
   try {
@@ -1135,6 +1230,7 @@ async function leaveRoom() {
   roomCode = null; roomData = null; myColor = null; chatMode = "lobby"; gameStarted = false; autoStartRoom = null;
   knownPlayerUids = null; seenChatCount = 0;
   window.v137OnlineActive = false;
+  clearBoardRotation(); /* V145 */
   chatBox.style.display = "none"; renderMsgTop();
   $("v137-room-view").style.display = "none";
   $("v137-home-view").style.display = "block";
@@ -1214,6 +1310,8 @@ chatBtn.addEventListener("click", () => {
   chatBox.style.display = chatBox.style.display === "flex" ? "none" : "flex";
   if (chatBox.style.display === "flex") {
     startLobby();
+    renderStatus(); /* V145 */
+    fetchPresenceRegistry(true).then(() => renderFriends()).catch(() => {});
     renderMsgTop(); renderChat();
   }
 });
@@ -1238,13 +1336,16 @@ $("v137-chat-form").addEventListener("submit", async ev => {
     return;
   }
   input.value = "";
-  const entry = { name: myName, text, at: Date.now(), id: myUid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) };
+  try { await ensureAuth(); } catch (e) { input.value = text; }
+  const entry = { name: getMyName() || "খেলোয়াড়", text, at: Date.now(), pid: myUid, id: myUid + "-" + Date.now() + "-" + Math.floor(Math.random() * 1e6) };
   /* Optimistic: show instantly, server copy replaces it via listener. */
   if (roomData) { roomData.chat = (roomData.chat || []).concat([entry]); seenChatCount = roomData.chat.length; renderChat(); }
   try {
     await FB.updateDoc(FB.doc(db, "ludorooms", roomCode), { chat: FB.arrayUnion(entry) });
+    stOnline = true; renderStatus();
   } catch (e) {
     console.warn("[v139] chat failed", e);
+    input.value = text; /* V145: give the message back to resend */
     const list = $("v137-chat-list");
     const d = document.createElement("div");
     d.className = "v137-msg-line"; d.style.color = "#c62828";
@@ -1268,6 +1369,32 @@ window.openFriendLudo = function () {
    start quietly after load so new messages badge the 💬 button
    even on home / local game screens. */
 setTimeout(() => { if (navigator.onLine !== false) { startLobby(); startPresence(); } }, 1500);
+/* V145: presence + inbox run on their OWN loop with retry. Before,
+   they rode on the lobby: if lobby start failed once, the green dot
+   and ডাকুন invites silently never worked all session. */
+let v145LoopStarted = false;
+function startOnlineLoop() {
+  if (v145LoopStarted) return;
+  v145LoopStarted = true;
+  const tick = async () => {
+    if (navigator.onLine === false) { stNet = false; renderStatus(); return; }
+    stNet = true;
+    try {
+      await ensureAuth();
+      await heartbeat();
+      await checkInbox();
+      if (wrap.style.display === "flex" || chatBox.style.display === "flex") {
+        await fetchPresenceRegistry(true);
+        renderFriends();
+      }
+      renderStatus();
+    } catch (e) { stOnline = false; renderStatus(); }
+  };
+  setTimeout(tick, 1000);
+  setInterval(tick, 6000);
+}
+startOnlineLoop();
+renderStatus();
 /* V143: refresh presence dots every 15s while friend modal/panel open. */
 setInterval(async () => {
   if (wrap.style.display === "flex" || chatBox.style.display === "flex") {
