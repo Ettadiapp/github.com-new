@@ -1,4 +1,4 @@
-/* ===== V145 deep audit fix (digit/link corruption excluded, status line,
+/* ===== V146 single bottom dice (friend mode, colour per turn, board never rotates) + native notifications bridge / V145 deep audit fix (digit/link corruption excluded, status line,
    independent presence+inbox loop, name-addressed invites, board rotation
    own court at bottom) / V144 message everywhere + presence registry + silent invite / V143 persistent player identity + multi-invite + admin kick/add / V142 auto-start + invite confirm / V141 ফ্রেন্ড অনলাইন (saved friends + invites) / V137 (room code + share link + browser play) =====
    Completely free: uses the existing e-ludu Firebase project (Spark).
@@ -186,18 +186,15 @@ css.textContent = `
 #v141-invite-card{width:min(100%,340px);background:#fff;border-radius:18px;padding:22px 18px;text-align:center;color:#17243b;box-shadow:0 18px 55px rgba(0,0,0,.35)}
 #v141-invite-card p{margin:0 0 16px;font-size:17px;font-weight:700}
 #v141-invite .v137-row button{flex:1}
-/* V145: online board rotation — my own court at the bottom on BOTH
-   phones (2P blue/green diagonal: guest board turns 180deg). Court
-   labels rotate with their court and stay readable; home counts and
-   stack badges counter-rotate. Token facing needs no change: it
-   already aims at the current court, which rotation moves with it. */
-#board{transition:transform .6s ease}
-body.v145-rot-90 #board{transform:rotate(90deg)}
-body.v145-rot-180 #board{transform:rotate(180deg)}
-body.v145-rot-270 #board{transform:rotate(270deg)}
-body.v145-rot-90 .center-home .home-count{transform:translate(-50%,-50%) rotate(-90deg)!important}
-body.v145-rot-180 .center-home .home-count{transform:translate(-50%,-50%) rotate(-180deg)!important}
-body.v145-rot-270 .center-home .home-count{transform:translate(-50%,-50%) rotate(-270deg)!important}`;
+/* V146: board NEVER rotates in friend mode (user 2026-12-15).
+   Single dice fixed at bottom, colour = current turn court. */
+body.v146-online .card-dice-box{display:none !important}
+#v146-dice{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:2147483645;display:none;flex-direction:column;align-items:center;gap:3px;padding:7px 10px 5px;border-radius:16px;background:rgba(255,255,255,.94);border:3px solid #3287df;box-shadow:0 8px 22px rgba(0,0,0,.4);cursor:pointer;font-family:Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+body.v146-online #v146-dice{display:flex}
+#v146-dice .dice-visual{width:56px;height:56px}
+#v146-dice-slot{font-size:42px;line-height:1.1;display:flex;align-items:center;justify-content:center;min-width:56px;min-height:56px}
+#v146-dice-name{font-size:12px;font-weight:900;color:#22314a;line-height:1}
+#v146-notify{border:0;background:rgba(255,255,255,.2);color:#fff;height:28px;padding:0 10px;border-radius:99px;font-size:12px;font-weight:800;cursor:pointer;margin-left:auto;margin-right:8px}`;
 document.head.appendChild(css);
 
 const wrap = document.createElement("div");
@@ -207,7 +204,7 @@ wrap.innerHTML = `
 <div id="v137-card">
   <button type="button" class="v138-x" id="v138-friend-x" aria-label="বন্ধ করুন">❌</button>
   <h2>❤️ ফ্রেন্ড টু</h2>
-  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v145</div>
+  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v146</div>
   <div id="v137-home-view">
     <label>আপনার নাম</label>
     <input id="v137-name" maxlength="20" placeholder="নাম লিখুন">
@@ -279,7 +276,7 @@ chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
 const chatBox = document.createElement("div");
 chatBox.id = "v137-chat";
 chatBox.setAttribute("data-no-translate", "1"); /* V145 */
-chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v145</small></span><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
+chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v146</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
 <div id="v145-status"></div>
 <div id="v138-msg-top"></div><div id="v137-chat-list"></div>
 <form id="v137-chat-form"><input id="v137-chat-input" maxlength="200" placeholder="মেসেজ / কোড / লিংক লিখুন"><button id="v137-chat-send" type="submit">পাঠান</button></form>`;
@@ -999,13 +996,7 @@ function listenRoom() {
 
 /* V145: rotate the board so MY court is bottom-left on my phone.
    Courts: blue BL(0) red TL(270) green TR(180) yellow BR(90). */
-const V145_ROT = { blue: 0, red: 270, green: 180, yellow: 90 };
-function applyBoardRotation() {
-  const rot = (roomCode && myColor && V145_ROT[myColor]) || 0;
-  window.v145BoardRot = rot;
-  [90, 180, 270].forEach(r =>
-    document.body.classList.toggle("v145-rot-" + r, rot === r));
-}
+function applyBoardRotation() { clearBoardRotation(); } /* V146: never rotate */
 function clearBoardRotation() {
   window.v145BoardRot = 0;
   [90, 180, 270].forEach(r => document.body.classList.remove("v145-rot-" + r));
@@ -1422,3 +1413,68 @@ try {
     else setTimeout(open, 400);
   }
 } catch (e) {}
+
+/* ===== V146: single bottom dice + notification bridge ===== */
+(function(){
+  const diceWrap = document.createElement("div");
+  diceWrap.id = "v146-dice"; diceWrap.setAttribute("data-no-translate", "1");
+  diceWrap.innerHTML = '<div id="v146-dice-slot"></div><div id="v146-dice-name"></div>';
+  document.body.appendChild(diceWrap);
+  const homes = {}; let inSlot = null;
+  ["blue","red","green","yellow"].forEach(c => {
+    const el = document.getElementById("dice-" + c);
+    if (el) homes[c] = { parent: el.parentNode, next: el.nextSibling };
+  });
+  function restore(c){
+    const el = document.getElementById("dice-" + c), h = homes[c];
+    if (el && h && el.parentNode !== h.parent) h.parent.insertBefore(el, h.next);
+  }
+  diceWrap.addEventListener("click", () => {
+    try {
+      const cur = (typeof activePlayers !== "undefined") && activePlayers[currentPlayerIndex];
+      if (cur && typeof handleDiceClick === "function") handleDiceClick(cur);
+    } catch(e){}
+  });
+  function notifyOn(){ try { return localStorage.getItem("eLudu_notify") !== "0"; } catch(e){ return true; } }
+  let lastBridge = "";
+  function syncBridge(){
+    const key = (myUid || "") + "|" + (getMyName() || "") + "|" + notifyOn();
+    const b = document.getElementById("v146-notify");
+    if (b) b.textContent = notifyOn() ? "🔔 নোটিফিকেশন চালু" : "🔕 নোটিফিকেশন বন্ধ";
+    if (key === lastBridge) return;
+    lastBridge = key;
+    try {
+      if (window.AndroidBridge && AndroidBridge.setIdentity)
+        AndroidBridge.setIdentity(myUid || getPlayerId(), getMyName() || "");
+      if (window.AndroidBridge && AndroidBridge.setNotifyEnabled)
+        AndroidBridge.setNotifyEnabled(notifyOn());
+    } catch(e){}
+  }
+  const nb = document.getElementById("v146-notify");
+  if (nb) nb.addEventListener("click", () => {
+    try { localStorage.setItem("eLudu_notify", notifyOn() ? "0" : "1"); } catch(e){}
+    syncBridge();
+    toast(notifyOn() ? "🔔 নোটিফিকেশন চালু হয়েছে" : "🔕 নোটিফিকেশন বন্ধ হয়েছে");
+  });
+  setInterval(() => {
+    try {
+      const on = !!(window.v137OnlineActive && gameStarted);
+      document.body.classList.toggle("v146-online", on);
+      if (on) {
+        const cur = activePlayers[currentPlayerIndex];
+        if (cur && inSlot !== cur) {
+          if (inSlot) restore(inSlot);
+          const el = document.getElementById("dice-" + cur);
+          if (el) { document.getElementById("v146-dice-slot").appendChild(el); inSlot = cur; }
+        }
+        diceWrap.style.borderColor = COLOR_HEX[cur] || "#3287df";
+        diceWrap.style.background = "linear-gradient(180deg,#ffffff," + (COLOR_HEX[cur] || "#3287df") + "33)";
+        const nm = (typeof playerNames !== "undefined" && playerNames[cur]) || COLOR_BN[cur] || "";
+        document.getElementById("v146-dice-name").textContent =
+          (cur === myColor ? "🎲 আপনার দান" : ("⏳ " + nm + "-এর দান"));
+      } else if (inSlot) { restore(inSlot); inSlot = null; }
+    } catch(e){}
+    syncBridge();
+  }, 400);
+  window.v146SyncBridge = syncBridge;
+})();
