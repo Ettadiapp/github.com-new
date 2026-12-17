@@ -6629,3 +6629,31 @@ body.v148-locked #v03-back-button,body.v148-locked #v137-chat-btn,body.v148-lock
   background-size:calc(var(--cell)*.98) calc(var(--cell)*.98)!important;
   background-position:18.4% 18.4%,81.6% 18.4%,18.4% 81.6%,81.6% 81.6%!important;
 }
+
+/* ===== V150: পিন লাটিম (pawn) — bigger fully-round colour dot
+   moved down, white body again with thin own-colour border.
+   Only design-pawn changes; shape/courts/other designs unchanged. ===== */
+.token.v62-art.design-pawn .v62-core{
+  background:linear-gradient(105deg,#ffffff 0%,#ffffff 45%,#eef2f6 78%,#dde4ec 100%)!important;
+  filter:drop-shadow(1.3px 0 0 var(--v62-solid)) drop-shadow(-1.3px 0 0 var(--v62-solid)) drop-shadow(0 1.3px 0 var(--v62-solid)) drop-shadow(0 -1.3px 0 var(--v62-solid)) drop-shadow(0 3px 3px rgba(0,0,0,.4))!important;
+}
+/* Dot: width 72% of core(102% size)=73% size; height 63.3% of
+   core(116% size)=73% size -> perfect circle, bigger than v149
+   (69%x49%), top moved down 4% -> 9%. */
+.token.v62-art.design-pawn .v62-core::after{
+  top:9%!important;
+  width:72%!important;height:63.3%!important;
+  border-radius:50%!important;
+  border:2px solid #ffffff!important;
+}
+.v56-preview.token-style-pawn,
+#standard-ludo-setup .standard-token-preview.pawn{
+  background:radial-gradient(circle at 50% 38%,#35b6f0 0 33%,#0b6ea8 36%,rgba(255,255,255,0) 39%),linear-gradient(105deg,#ffffff,#eef2f6 78%,#dde4ec)!important;
+  filter:drop-shadow(1.3px 0 0 #0b6ea8) drop-shadow(-1.3px 0 0 #0b6ea8) drop-shadow(0 1.3px 0 #0b6ea8) drop-shadow(0 -1.3px 0 #0b6ea8)!important;
+}
+/* V150 border fix: clip-path on core clips its own drop-shadow,
+   so thin own-colour border goes on the unclipped face-wrap. */
+.token.v62-art.design-pawn .v62-core{filter:none!important}
+.token.v62-art.design-pawn .v109-face-wrap{
+  filter:drop-shadow(1.4px 0 0 var(--v62-solid)) drop-shadow(-1.4px 0 0 var(--v62-solid)) drop-shadow(0 1.4px 0 var(--v62-solid)) drop-shadow(0 -1.4px 0 var(--v62-solid)) drop-shadow(0 3px 3px rgba(0,0,0,.4))!important;
+}
