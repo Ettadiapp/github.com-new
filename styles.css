@@ -6412,7 +6412,7 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 }
 
 /* V131: concrete dice-leap keyframes per rolled value. */
-.v129-dice-overlay .v109-dice-cube.v131-leap-1{animation:v131Leap1 800ms cubic-bezier(.3,.6,.45,1) both!important}
+.v129-dice-overlay .v109-dice-cube.v131-leap-1{animation:v131Leap1 650ms cubic-bezier(.3,.6,.45,1) both!important}
 @keyframes v131Leap1{
 0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(.9)}
 32%{transform:translateY(-56px) rotateX(390deg) rotateY(300deg) rotateZ(-24deg) scale(1.95)}
@@ -6422,7 +6422,7 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 96%{transform:translateY(-7px) rotateX(1080deg) rotateY(720deg) rotateZ(0deg) scale(1.03)}
 100%{transform:translateY(0) rotateX(1080deg) rotateY(720deg) rotateZ(0deg) scale(1)}
 }
-.v129-dice-overlay .v109-dice-cube.v131-leap-2{animation:v131Leap2 800ms cubic-bezier(.3,.6,.45,1) both!important}
+.v129-dice-overlay .v109-dice-cube.v131-leap-2{animation:v131Leap2 650ms cubic-bezier(.3,.6,.45,1) both!important}
 @keyframes v131Leap2{
 0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(.9)}
 32%{transform:translateY(-56px) rotateX(480deg) rotateY(300deg) rotateZ(-24deg) scale(1.95)}
@@ -6432,7 +6432,7 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 96%{transform:translateY(-7px) rotateX(1170deg) rotateY(720deg) rotateZ(0deg) scale(1.03)}
 100%{transform:translateY(0) rotateX(1170deg) rotateY(720deg) rotateZ(0deg) scale(1)}
 }
-.v129-dice-overlay .v109-dice-cube.v131-leap-3{animation:v131Leap3 800ms cubic-bezier(.3,.6,.45,1) both!important}
+.v129-dice-overlay .v109-dice-cube.v131-leap-3{animation:v131Leap3 650ms cubic-bezier(.3,.6,.45,1) both!important}
 @keyframes v131Leap3{
 0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(.9)}
 32%{transform:translateY(-56px) rotateX(390deg) rotateY(210deg) rotateZ(-24deg) scale(1.95)}
@@ -6442,7 +6442,7 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 96%{transform:translateY(-7px) rotateX(1080deg) rotateY(630deg) rotateZ(0deg) scale(1.03)}
 100%{transform:translateY(0) rotateX(1080deg) rotateY(630deg) rotateZ(0deg) scale(1)}
 }
-.v129-dice-overlay .v109-dice-cube.v131-leap-4{animation:v131Leap4 800ms cubic-bezier(.3,.6,.45,1) both!important}
+.v129-dice-overlay .v109-dice-cube.v131-leap-4{animation:v131Leap4 650ms cubic-bezier(.3,.6,.45,1) both!important}
 @keyframes v131Leap4{
 0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(.9)}
 32%{transform:translateY(-56px) rotateX(390deg) rotateY(390deg) rotateZ(-24deg) scale(1.95)}
@@ -6452,7 +6452,7 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 96%{transform:translateY(-7px) rotateX(1080deg) rotateY(810deg) rotateZ(0deg) scale(1.03)}
 100%{transform:translateY(0) rotateX(1080deg) rotateY(810deg) rotateZ(0deg) scale(1)}
 }
-.v129-dice-overlay .v109-dice-cube.v131-leap-5{animation:v131Leap5 800ms cubic-bezier(.3,.6,.45,1) both!important}
+.v129-dice-overlay .v109-dice-cube.v131-leap-5{animation:v131Leap5 650ms cubic-bezier(.3,.6,.45,1) both!important}
 @keyframes v131Leap5{
 0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(.9)}
 32%{transform:translateY(-56px) rotateX(300deg) rotateY(300deg) rotateZ(-24deg) scale(1.95)}
@@ -6462,7 +6462,7 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 96%{transform:translateY(-7px) rotateX(990deg) rotateY(720deg) rotateZ(0deg) scale(1.03)}
 100%{transform:translateY(0) rotateX(990deg) rotateY(720deg) rotateZ(0deg) scale(1)}
 }
-.v129-dice-overlay .v109-dice-cube.v131-leap-6{animation:v131Leap6 800ms cubic-bezier(.3,.6,.45,1) both!important}
+.v129-dice-overlay .v109-dice-cube.v131-leap-6{animation:v131Leap6 650ms cubic-bezier(.3,.6,.45,1) both!important}
 @keyframes v131Leap6{
 0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(.9)}
 32%{transform:translateY(-56px) rotateX(390deg) rotateY(480deg) rotateZ(-24deg) scale(1.95)}
@@ -6478,3 +6478,34 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 .v129-dice-overlay .v109-dice-cube{
   display:block!important;
 }
+
+/* ===== V147: stacked + centre-home tokens = same design, smaller.
+   The whole token element is scaled (movement.js sets the transform
+   for shared cells); centre-home tokens get a normal-size element
+   scaled down here, so artwork proportions never change. ===== */
+.center-home .home-zone .token.home-finished-token.v147-home-mini{
+  width:calc(var(--cell) * .95)!important;
+  height:calc(var(--cell) * .95)!important;
+  min-width:calc(var(--cell) * .95)!important;
+  min-height:calc(var(--cell) * .95)!important;
+  max-width:calc(var(--cell) * .95)!important;
+  max-height:calc(var(--cell) * .95)!important;
+  transform:translate(-50%,-50%) scale(.46)!important;
+}
+/* V147: hop arc matches the faster 145ms step. */
+.token.v62-art.design-spinpin.v94-hop .v62-core,
+.token.v62-art.design-pawn.v94-hop .v62-core{
+  animation-duration:.14s!important;
+}
+/* V147 centre-home: restore normal artwork proportions per design
+   (old home rules forced wheel 100% / core 74%, changing the icon). */
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-spinpin .v62-wheel{width:calc(64% * var(--v62-size))!important;height:calc(64% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-spinpin .v62-core{width:calc(86% * var(--v62-size))!important;height:calc(92% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-wheel{display:none!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-core{width:calc(78% * var(--v62-size))!important;height:calc(88% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-coin .v62-wheel{width:calc(112% * var(--v62-size))!important;height:calc(112% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-coin .v62-core{width:calc(70% * var(--v62-size))!important;height:calc(70% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-classic .v62-wheel{width:calc(100% * var(--v62-size))!important;height:calc(100% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-classic .v62-core{width:calc(74% * var(--v62-size))!important;height:calc(74% * var(--v62-size))!important}
+/* V147: centre count badge smaller so finished mini tokens stay visible. */
+.center-home .home-zone .home-count{width:15px!important;height:15px!important;min-width:15px!important;font-size:10px!important;line-height:15px!important}

@@ -50,9 +50,9 @@
                 }
                 const pendingMoves = getMovable(liveColor);
                 if (pendingMoves.length === 1 && pendingMoves[0] && pendingMoves[0].t) {
-                    setTimeout(() => moveToken(liveColor, pendingMoves[0].idx), 300);
+                    setTimeout(() => moveToken(liveColor, pendingMoves[0].idx), 200);
                 } else if (pendingMoves.length === 0) {
-                    setTimeout(nextTurn, 500);
+                    setTimeout(nextTurn, 350);
                 }
             } else {
                 window.v150ScheduleAutoLastTokenDice();
@@ -120,7 +120,7 @@ function v71OnlyOneMovableAuto(color, movable) {
     if (!Array.isArray(movable) || movable.length !== 1) return false;
     const only = movable[0];
     if (!only || !only.t) return false;
-    setTimeout(() => moveToken(color, only.idx), 250);
+    setTimeout(() => moveToken(color, only.idx), 170);
     return true;
 }
 /* V58: soft trailing shadow for moving tokens. The clone stays at the
@@ -328,7 +328,8 @@ function renderTokens() {
                     tokenElem.classList.add('home-finished-token');
                     tokenElem.style.setProperty('--home-token-x', `${slot[0]}%`);
                     tokenElem.style.setProperty('--home-token-y', `${slot[1]}%`);
-                    tokenElem.style.setProperty('--v62-size', '1');
+                    tokenElem.style.setProperty('--v62-size', String(window.v62TokenSize || 1.60));
+                    tokenElem.classList.add('v147-home-mini');
                     homeZone.appendChild(tokenElem);
                     homeCount++;
                 }
@@ -404,6 +405,22 @@ function renderTokens() {
             }
         }
 
+        // V147: stacked tokens (star/safe cell or any shared cell) keep
+        // the EXACT same token design, only smaller — the whole token
+        // element is scaled, so no artwork proportions change. Every
+        // token sits in a mini grid inside the cell and stays visible;
+        // no big token covers the others.
+        const v147Grid = {
+            2: [[-0.26,0],[0.26,0]],
+            3: [[-0.27,-0.22],[0.27,-0.22],[0,0.28]],
+            4: [[-0.26,-0.26],[0.26,-0.26],[-0.26,0.26],[0.26,0.26]],
+            5: [[-0.3,-0.28],[0,-0.3],[0.3,-0.28],[-0.16,0.26],[0.16,0.26]],
+            6: [[-0.3,-0.3],[0,-0.3],[0.3,-0.3],[-0.3,0.28],[0,0.28],[0.3,0.28]],
+            7: [[-0.3,-0.32],[0,-0.32],[0.3,-0.32],[-0.3,0],[0.3,0],[-0.16,0.32],[0.16,0.32]],
+            8: [[-0.3,-0.32],[0,-0.32],[0.3,-0.32],[-0.3,0],[0.3,0],[-0.3,0.32],[0,0.32],[0.3,0.32]]
+        };
+        const v147Scale = total<=2?0.56:total===3?0.52:total===4?0.47:total<=6?0.42:total<=8?0.38:0.33;
+        const v147Cell = cellEl ? cellEl.getBoundingClientRect().width : 24;
         tokenList.forEach((item, order) => {
             item.elem.classList.remove('multi-token', 'stack-top', 'pair-stack-choice', 'pair-team-active');
             item.elem.style.width = '';
@@ -411,42 +428,18 @@ function renderTokens() {
             item.elem.style.left = '50%';
             item.elem.style.top = '50%';
             item.elem.style.zIndex = String(100 + order);
-
             if (total > 1) {
-                item.elem.classList.add('multi-token');
-                const topIndex = topTeamItems.indexOf(item);
-
-                if (isDoublePairBoard && topIndex !== -1) {
-                    // Exactly two maximum: one from each teammate, side by side.
-                    // No enlarged pile; remaining same-cell pieces stay compact below.
-                    item.elem.classList.add('pair-stack-choice', 'pair-team-active');
-                    item.elem.style.width = '22px';
-                    item.elem.style.height = '22px';
-                    const x = topTeamItems.length === 2
-                        ? (topIndex === 0 ? -11 : 11)
-                        : 0;
-                    item.elem.style.left = `calc(50% + ${x}px)`;
-                    item.elem.style.top = '50%';
-                    item.elem.style.zIndex = String(3000 + topIndex);
-                    item.elem.title = `${item.color} দলের গুটি ${item.idx + 1}`;
-                } else if (!isDoublePairBoard && topIndex !== -1) {
-                    // Keep the original single-player appearance unchanged.
-                    item.elem.classList.add('top-token', 'stack-top');
-                    item.elem.style.zIndex = '2000';
-                    item.elem.style.left = '50%';
-                    item.elem.style.top = '50%';
-                } else {
-                    // All other pieces remain at the normal compact stack size.
-                    const miniOffsets = [
-                        [-9,-6], [0,-8], [9,-6],
-                        [-10,0], [0,0], [10,0],
-                        [-8,7], [8,7]
-                    ];
-                    const off = miniOffsets[order % miniOffsets.length];
-                    item.elem.style.left = `calc(50% + ${off[0]}px)`;
-                    item.elem.style.top = `calc(50% + ${off[1]}px)`;
-                    item.elem.style.zIndex = String(100 + order);
-                }
+                item.elem.classList.add('v147-mini');
+                const grid = v147Grid[Math.min(total,8)] || v147Grid[8];
+                const off = grid[order % grid.length];
+                const dx = Math.round(off[0] * v147Cell);
+                const dy = Math.round(off[1] * v147Cell);
+                item.elem.style.setProperty('transform',
+                    `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${v147Scale})`, 'important');
+                if (item.elem.classList.contains('can-move')) item.elem.style.zIndex = String(2000 + order);
+            } else {
+                item.elem.classList.remove('v147-mini');
+                item.elem.style.removeProperty('transform');
             }
         });
     });
@@ -700,7 +693,7 @@ function sendHomeTokenBackToLap(color, tokenIndex) {
             stepsLeft--;
             playStepSound();
             renderTokens();
-            setTimeout(stepBack, 185);
+            setTimeout(stepBack, 145);
             return;
         }
         window.v94HopTokens = null;
@@ -785,7 +778,7 @@ function executeTokenGroupMove(color, indices, groupSize = 1, stepsOverride = nu
             stepsLeft--;
             playStepSound();
             renderTokens();
-            setTimeout(stepByStep, 185);
+            setTimeout(stepByStep, 145);
             return;
         }
 
@@ -946,7 +939,7 @@ function rollDice() {
         }
         setTimeout(() => {
             if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-        }, 850);
+        }, 700);
     }
 
     setTimeout(() => {
@@ -1010,7 +1003,7 @@ function rollDice() {
             // granted another bonus roll; an unusable roll must pass on.
             if (!anyManualMove) {
                 updateLog('এই দানগুলো দিয়ে কোনো গুটি চালানো সম্ভব নয়। পরের খেলোয়াড়ের পালা।');
-                setTimeout(nextTurn, 450);
+                setTimeout(nextTurn, 320);
                 return;
             }
             // V94: manual mode — when the banked dice leave exactly ONE legal
@@ -1088,9 +1081,9 @@ function rollDice() {
         // 4-token mode, that piece is played automatically after the roll.
         if (v150AutoLastTokenTurn) {
             if (movable.length === 1 && movable[0] && movable[0].t) {
-                setTimeout(() => moveToken(currentColor, movable[0].idx), 300);
+                setTimeout(() => moveToken(currentColor, movable[0].idx), 200);
             } else if (movable.length === 0) {
-                setTimeout(nextTurn, 500);
+                setTimeout(nextTurn, 350);
             }
             return;
         }
@@ -1122,7 +1115,7 @@ function rollDice() {
 
                 if (firstLaunch) {
                     updateLog(`🎲 ${playerNames[firstLaunch.color]}-এর প্রথম গুটি স্বয়ংক্রিয়ভাবে বের হচ্ছে।`);
-                    setTimeout(() => moveToken(firstLaunch.color, firstLaunch.idx), 250);
+                    setTimeout(() => moveToken(firstLaunch.color, firstLaunch.idx), 170);
                     return;
                 }
             }
@@ -1141,7 +1134,7 @@ function rollDice() {
             // টিমের কারও বৈধ চাল না থাকলে দান আটকে না রেখে পরের প্লেয়ারে যাবে।
             // V108: a pair Double (same-colour or mixed team pair) may
             // still be playable when no single move is — never skip it.
-            if (![currentColor, partnerColor].some(c => !!c && (tokens[c] || []).some(t => t && v102PairDoubleLegalFor(c, t, diceValue)))) setTimeout(nextTurn, 500);
+            if (![currentColor, partnerColor].some(c => !!c && (tokens[c] || []).some(t => t && v102PairDoubleLegalFor(c, t, diceValue)))) setTimeout(nextTurn, 350);
         } else if (doublePlayerEnabled &&
             (() => {
                 // Combine the legal moves of both unlocked teammates.
@@ -1158,7 +1151,7 @@ function rollDice() {
                 if (v110PairChoiceAvailable(currentColor, diceValue)) return false;
                 if (v135LaneChoicePending(legal[0].t)) return false;
                 const sole = legal[0];
-                setTimeout(() => moveToken(sole.color, sole.idx), 250);
+                setTimeout(() => moveToken(sole.color, sole.idx), 170);
                 return true;
             })()) {
             // টিমের দুই পার্টনার মিলিয়ে একটিমাত্র বৈধ গুটি থাকলে সেটি অটো চাল হবে।
@@ -1179,7 +1172,7 @@ function rollDice() {
             // V106: দুইটি গুটি একই ঘরে stacked থাকলে এবং এই দানে ওই দুইটির
             // বাইরে আর কোনো বৈধ চাল না থাকলে, যেকোনো দানেই একটি গুটি
             // নিজে থেকেই চলবে। দুই গুটিকে একসাথে সরানো হবে না।
-            setTimeout(() => moveToken(currentColor, movable[0].idx), 250);
+            setTimeout(() => moveToken(currentColor, movable[0].idx), 170);
         } else if (botPlayers.includes(currentColor)) {
             // Computer players keep their existing automatic behaviour.
             setTimeout(() => moveToken(currentColor, movable[0].idx), 500);
@@ -1188,13 +1181,13 @@ function rollDice() {
             // V105: যদি এই দানে মানব প্লেয়ারের ঠিক ১টি বৈধ গুটি চাল থাকে,
             // দান ১/২/৩/৪/৫/৬ — যাই হোক, সেই একমাত্র গুটিটি নিজে থেকেই চলবে।
             // একাধিক বৈধ গুটি থাকলে আগের মতো প্লেয়ার নিজে নির্বাচন করবে।
-            setTimeout(() => moveToken(currentColor, movable[0].idx), 250);
+            setTimeout(() => moveToken(currentColor, movable[0].idx), 170);
         } else if (diceValue === 6) {
             // একাধিক বৈধ গুটি থাকলে ৬-এর দানে আগের মতো প্লেয়ার নিজে গুটি নির্বাচন করবে।
         }
         // V137: share the completed roll with the friend room.
         if (window.v137OnlineActive && typeof window.v137OnlinePush === 'function') window.v137OnlinePush();
-    }, 800);
+    }, 650);
 }
 
 function moveToken(color, tokenIndex, tokenElement = null) {
@@ -1456,7 +1449,7 @@ function finishMove() {
         hasRolled = false;
         const currentColor = activePlayers[currentPlayerIndex];
         if (consecutiveSixes >= 2) forceNonSixNext = true;
-        if (botPlayers.includes(currentColor)) setTimeout(rollDice, 600);
+        if (botPlayers.includes(currentColor)) setTimeout(rollDice, 400);
         else if (typeof v150ScheduleAutoLastTokenDice === 'function') v150ScheduleAutoLastTokenDice();
         return;
     }
@@ -1467,7 +1460,7 @@ function finishMove() {
         hasRolled = false;
         const currentColor = activePlayers[currentPlayerIndex];
         updateLog(`${playerNames[currentColor]} বোনাস দান পেয়েছে!`);
-        if (botPlayers.includes(currentColor)) setTimeout(rollDice, 600);
+        if (botPlayers.includes(currentColor)) setTimeout(rollDice, 400);
         else if (typeof v150ScheduleAutoLastTokenDice === 'function') v150ScheduleAutoLastTokenDice();
         return;
     }
@@ -1521,7 +1514,7 @@ function nextTurn() {
         nextTurn();
         return;
     }
-    if (botPlayers.includes(currentColor)) setTimeout(rollDice, 600);
+    if (botPlayers.includes(currentColor)) setTimeout(rollDice, 400);
     else if (typeof v150ScheduleAutoLastTokenDice === 'function') v150ScheduleAutoLastTokenDice();
     // V137: share the turn handoff with the friend room.
     if (window.v137OnlineActive && typeof window.v137OnlinePush === 'function') window.v137OnlinePush();
@@ -1920,7 +1913,7 @@ function v108ExecuteMixedPairMove(colorA, idxA, colorB, idxB, halfSteps) {
             stepsLeft--;
             playStepSound();
             renderTokens();
-            setTimeout(stepBoth, 185);
+            setTimeout(stepBoth, 145);
             return;
         }
         window.v94HopTokens = null;
