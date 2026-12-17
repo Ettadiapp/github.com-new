@@ -276,7 +276,7 @@ chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
 const chatBox = document.createElement("div");
 chatBox.id = "v137-chat";
 chatBox.setAttribute("data-no-translate", "1"); /* V145 */
-chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v150</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
+chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v151</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
 <div id="v145-status"></div>
 <div id="v138-msg-top"></div><div id="v137-chat-list"></div>
 <form id="v137-chat-form"><input id="v137-chat-input" maxlength="200" placeholder="মেসেজ / কোড / লিংক লিখুন"><button id="v137-chat-send" type="submit">পাঠান</button></form>`;

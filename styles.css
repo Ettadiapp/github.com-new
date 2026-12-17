@@ -6657,3 +6657,50 @@ body.v148-locked #v03-back-button,body.v148-locked #v137-chat-btn,body.v148-lock
 .token.v62-art.design-pawn .v109-face-wrap{
   filter:drop-shadow(1.4px 0 0 var(--v62-solid)) drop-shadow(-1.4px 0 0 var(--v62-solid)) drop-shadow(0 1.4px 0 var(--v62-solid)) drop-shadow(0 -1.4px 0 var(--v62-solid)) drop-shadow(0 3px 3px rgba(0,0,0,.4))!important;
 }
+
+/* ===== V151: (1) stacked/star mini tokens — can-move ring much
+   bigger + thicker so movable vs non-movable is obvious even though
+   the token is small; (2) পিন লাটিম base disc removed — only the
+   rotating ring appears under it when it can move; (3) court colour
+   frame slightly thinner than v149 (inner white 3.5 -> 3.7 cell).
+   Other designs/options unchanged. ===== */
+/* (2) Pin latim: no always-present base circle/disc. */
+.token.v62-art.design-pawn .v62-wheel,
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-wheel{
+  display:none!important;
+}
+/* Pin latim can-move ring: centred under the pin tip (token centre),
+   orange dashed, spins only while can-move (generic gear rule). */
+.token.v62-art.design-pawn .v24-gear{
+  left:50%!important;top:50%!important;
+  width:calc(128% * var(--v62-size))!important;
+  height:calc(128% * var(--v62-size))!important;
+  border:4px dashed #ff8a00!important;
+  box-shadow:0 0 0 2px rgba(0,0,0,.55),0 0 10px rgba(255,138,0,.55)!important;
+}
+/* (1) Stacked mini tokens: ring scaled back up + thicker dashes.
+   Token element is scaled ~0.33-0.56, so ring size/border grow to
+   compensate and stay clearly visible around the small token. */
+.token.v62-art.v147-mini.can-move .v24-gear{
+  width:calc(215% * var(--v62-size))!important;
+  height:calc(215% * var(--v62-size))!important;
+  border-width:9px!important;
+}
+.token.v62-art.design-classic.v147-mini.can-move .v24-gear,
+.token.v62-art.design-coin.v147-mini.can-move .v24-gear{
+  width:360%!important;
+  height:360%!important;
+}
+.token.v62-art.design-spinpin.v147-mini.can-move .v62-wheel::before{
+  inset:-20px!important;
+  border:10px dashed #ff8a00!important;
+}
+/* (3) Court frame a little thinner than v149: white inner
+   3.5 -> 3.7 cell, slot circles re-centred under base tokens. */
+.player-base .inner-box{
+  width:calc(var(--cell)*3.7)!important;
+  height:calc(var(--cell)*3.7)!important;
+  padding:calc(var(--cell)*.18)!important;
+  background-size:calc(var(--cell)*.98) calc(var(--cell)*.98)!important;
+  background-position:19.3% 19.3%,80.7% 19.3%,19.3% 80.7%,80.7% 80.7%!important;
+}
