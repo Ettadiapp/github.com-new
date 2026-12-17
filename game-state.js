@@ -94,6 +94,7 @@ function v51RestoreGame(mode) {
         lastMoveSnapshot = s.lastMoveSnapshot || null;
         if (typeof window.v143ManualDiceEnabled !== 'undefined') {
             window.v143ManualDiceEnabled = (typeof s.manualDiceEnabled === 'boolean') ? s.manualDiceEnabled : !!window.v143ManualDiceEnabled;
+            if (window.v148BanglaOn === false) window.v143ManualDiceEnabled = false; /* V148 master switch */
             window.v143ManualDicePool = Array.isArray(s.manualDicePool) ? s.manualDicePool.filter(v => Number.isInteger(v) && v >= 1 && v <= 6) : [];
             window.v143ManualDiceBonusRolls = Number(s.manualDiceBonusRolls || 0);
             window.v143ManualDiceChosenValues = null;

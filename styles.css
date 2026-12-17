@@ -6509,3 +6509,86 @@ body.v109-facing-on .token.v62-art.design-pawn .v109-face-wrap{
 .center-home .home-zone .token.home-finished-token.v147-home-mini.design-classic .v62-core{width:calc(74% * var(--v62-size))!important;height:calc(74% * var(--v62-size))!important}
 /* V147: centre count badge smaller so finished mini tokens stay visible. */
 .center-home .home-zone .home-count{width:15px!important;height:15px!important;min-width:15px!important;font-size:10px!important;line-height:15px!important}
+
+/* ===== V148: বোড়ে design replaced with reference location-pin
+   category (white pin body, player-colour head, colour base ring).
+   Only design-pawn changes; spinpin/classic/coin untouched. ===== */
+.token.v62-art.design-pawn .v62-core{
+  width:calc(92% * var(--v62-size))!important;
+  height:calc(122% * var(--v62-size))!important;
+  top:auto!important;
+  bottom:50%!important;
+  left:50%!important;
+  transform:translateX(-50%)!important;
+  clip-path:polygon(50% 0%,66% 2.5%,80% 10%,89% 23%,90% 38%,83% 54%,70% 72%,58% 88%,50% 100%,42% 88%,30% 72%,17% 54%,10% 38%,11% 23%,20% 10%,34% 2.5%)!important;
+  background:linear-gradient(105deg,#ffffff 0%,#f4f7fa 38%,#d7dee6 72%,#aeb9c4 100%)!important;
+  border:0!important;border-radius:0!important;box-shadow:none!important;
+  filter:drop-shadow(1px 0 0 rgba(70,85,100,.85)) drop-shadow(-1px 0 0 rgba(70,85,100,.85)) drop-shadow(0 1px 0 rgba(70,85,100,.85)) drop-shadow(0 -1px 0 rgba(70,85,100,.85)) drop-shadow(0 3px 3px rgba(0,0,0,.45))!important;
+}
+/* Player-colour round head disc on top of the white pin. */
+.token.v62-art.design-pawn .v62-core::after{
+  content:''!important;
+  position:absolute!important;
+  left:50%!important;top:7%!important;
+  width:60%!important;height:45%!important;
+  transform:translateX(-50%)!important;
+  border-radius:50%!important;
+  background:radial-gradient(circle at 34% 26%,rgba(255,255,255,.9),rgba(255,255,255,0) 46%),var(--v62-core)!important;
+  border:2px solid rgba(255,255,255,.95)!important;
+  box-sizing:border-box!important;
+  box-shadow:inset 0 -3px 5px rgba(0,0,0,.35),0 1px 2px rgba(0,0,0,.35)!important;
+}
+/* Gloss streak down the white body. */
+.token.v62-art.design-pawn .v62-core::before{
+  content:''!important;
+  position:absolute!important;
+  left:20%!important;top:12%!important;
+  width:15%!important;height:62%!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,0) 82%)!important;
+  border-radius:50%!important;
+}
+.token.v62-art.design-pawn .v62-symbol::after{content:none!important}
+/* Colour base ring/disc under the pin tip (tip seated at centre). */
+.token.v62-art.design-pawn .v62-wheel{
+  display:block!important;
+  width:calc(80% * var(--v62-size))!important;
+  height:calc(44% * var(--v62-size))!important;
+  left:50%!important;top:50%!important;
+  transform:translate(-50%,-50%)!important;
+  border-radius:50%!important;
+  border:0!important;
+  background:radial-gradient(ellipse at 50% 50%,#d3dae1 0 42%,var(--v62-solid) 54% 80%,var(--v62-dark) 96% 100%)!important;
+  box-shadow:0 2px 4px rgba(0,0,0,.45),inset 0 1px 2px rgba(255,255,255,.5)!important;
+}
+.token.v62-art.design-pawn .v62-wheel::before,
+.token.v62-art.design-pawn .v62-wheel::after{content:none!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-wheel{display:block!important;width:calc(80% * var(--v62-size))!important;height:calc(44% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-core{width:calc(92% * var(--v62-size))!important;height:calc(122% * var(--v62-size))!important}
+/* Menu previews: same white pin with blue head. */
+.v56-preview.token-style-pawn,
+#standard-ludo-setup .standard-token-preview.pawn{
+  background:radial-gradient(circle at 50% 29%,#35b6f0 0 24%,#0b6ea8 27%,rgba(255,255,255,0) 30%),linear-gradient(105deg,#ffffff,#d7dee6 75%,#aeb9c4)!important;
+  clip-path:polygon(50% 0%,66% 2.5%,80% 10%,89% 23%,90% 38%,83% 54%,70% 72%,58% 88%,50% 100%,42% 88%,30% 72%,17% 54%,10% 38%,11% 23%,20% 10%,34% 2.5%)!important;
+}
+
+/* ===== V148: centre home — no count numbers, icons face own court. */
+.center-home .home-zone .home-count{display:none!important}
+.center-home .home-zone .token.home-finished-token .v109-face-wrap{transform-origin:50% 50%!important}
+.center-home .home-zone .token.home-finished-token.v62-blue .v109-face-wrap{transform:rotate(0deg)!important}
+.center-home .home-zone .token.home-finished-token.v62-red .v109-face-wrap{transform:rotate(90deg)!important}
+.center-home .home-zone .token.home-finished-token.v62-green .v109-face-wrap{transform:rotate(180deg)!important}
+.center-home .home-zone .token.home-finished-token.v62-yellow .v109-face-wrap{transform:rotate(-90deg)!important}
+
+/* ===== V148: screen lock button (left of message) + locked dim. */
+#v148-lock-btn{width:48px;height:48px;min-width:48px;border-radius:50%;border:3px solid #fff;background:linear-gradient(135deg,#f5a300,#d97c00);color:#fff;font-size:20px;box-shadow:0 6px 16px rgba(0,0,0,.3);cursor:pointer;margin-right:10px;flex:none;pointer-events:auto!important;-webkit-tap-highlight-color:transparent;position:relative}
+body.v148-locked #v148-lock-btn{background:linear-gradient(135deg,#e52d2d,#b71c1c)}
+body.v148-locked #v03-back-button,body.v148-locked #v137-chat-btn,body.v148-locked #menu-trigger,body.v148-locked #v138-download-app{opacity:.32!important}
+#v148-lock-toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:2147483685;width:min(92vw,340px);background:#17243b;color:#fff;font-family:Arial,sans-serif;font-size:15px;font-weight:800;text-align:center;padding:12px 14px;border-radius:14px;box-shadow:0 12px 35px rgba(0,0,0,.4);display:none}
+#v148-lock-progress{position:absolute;left:4px;right:4px;bottom:4px;height:5px;border-radius:99px;background:rgba(255,255,255,.35);overflow:hidden;display:none}
+#v148-lock-progress i{display:block;height:100%;width:0;background:#fff;border-radius:99px}
+
+/* ===== V148: বাংলা লুডু master switch — off greys inner options. */
+#dice-submenu.v148-off .menu-item{opacity:.38!important;pointer-events:none!important;filter:grayscale(.7)}
+.v148-master-switch{display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:2px 4px}
+.v148-master-switch input{width:20px;height:20px;accent-color:#21b957;cursor:pointer}
+.v148-master-status{font-size:13px;font-weight:800}

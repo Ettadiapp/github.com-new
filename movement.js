@@ -354,7 +354,7 @@ function renderTokens() {
         const homeBadge = document.getElementById(`home-count-${color}`);
         if (homeBadge) {
             homeBadge.innerText = String(homeCount);
-            homeBadge.style.setProperty('display', 'flex', 'important');
+            homeBadge.style.setProperty('display', 'none', 'important'); /* V148: no centre count number */
             homeBadge.setAttribute('aria-label', `${homeCount}টি গুটি Home-এ উঠেছে`);
         }
 
@@ -462,7 +462,7 @@ function renderTokens() {
         if (b) {
             const n = parseInt(b.innerText || '0', 10) || 0;
             b.innerText = String(n);
-            b.style.setProperty('display', n > 0 ? 'flex' : 'none', 'important');
+            b.style.setProperty('display', 'none', 'important'); /* V148 */
         }
     });
 

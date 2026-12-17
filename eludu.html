@@ -69,7 +69,7 @@
 
 
 
-    <link rel="stylesheet" href="styles.css?v=145">
+    <link rel="stylesheet" href="styles.css">
 
 <style id="eludu-first-run-lock-style">
 #eludu-first-run-lock{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:22px;background:linear-gradient(145deg,#071a35,#123b68);font-family:inherit;box-sizing:border-box}
@@ -383,7 +383,12 @@
                 </div>
 
                 <button class="menu-category" onclick="toggleMenuCategory('dice-submenu', this, event)">
-                    <span>🎲 বাংলা লুডু</span><span class="menu-arrow">›</span>
+                    <span>🎲 বাংলা লুডু</span>
+                    <span class="v148-master-switch" onclick="event.stopPropagation()">
+                        <input id="v148-bangla-checkbox" type="checkbox" checked aria-label="বাংলা লুডু অন/অফ" onclick="event.stopPropagation();toggleV148Bangla(event)">
+                        <span class="v148-master-status" id="v148-bangla-status">অন</span>
+                    </span>
+                    <span class="menu-arrow">›</span>
                 </button>
                 <div id="dice-submenu" class="menu-submenu">
                     <div class="menu-subtitle">দান কন্ট্রোল</div>
@@ -1500,16 +1505,21 @@
       popup.appendChild(button);
     });
     document.body.appendChild(popup);
+    /* V148: popup faces the tapped token's court (blue 0, red 90,
+       green 180, yellow -90) so that player reads the numbers. */
+    const v148Angles={blue:0,red:90,green:180,yellow:-90};
+    const v148Deg=(color in v148Angles)?v148Angles[color]:0;
+    popup.dataset.v148Color=color; popup.dataset.v148Deg=String(v148Deg);
     const rect=tokenElement ? tokenElement.getBoundingClientRect() : null;
-    if(rect){
-      const width=popup.offsetWidth, height=popup.offsetHeight;
-      let left=Math.min(window.innerWidth-width-8,Math.max(8,rect.left+rect.width/2-width/2));
-      let top=rect.top-height-8;
-      if(top<8) top=Math.min(window.innerHeight-height-8,rect.bottom+8);
-      popup.style.left=left+'px';popup.style.top=Math.max(8,top)+'px';
-    }else{
-      popup.style.left='50%';popup.style.top='50%';popup.style.transform='translate(-50%,-50%)';
-    }
+    const pw=popup.offsetWidth, ph=popup.offsetHeight;
+    const rot90=Math.abs(v148Deg)===90;
+    const ew=rot90?ph:pw, eh=rot90?pw:ph;
+    let cx=rect?rect.left+rect.width/2:window.innerWidth/2;
+    let cy=rect?rect.top-ph/2-14:window.innerHeight/2;
+    cx=Math.min(window.innerWidth-ew/2-8,Math.max(ew/2+8,cx));
+    cy=Math.min(window.innerHeight-eh/2-8,Math.max(eh/2+8,cy));
+    popup.style.left=cx+'px';popup.style.top=cy+'px';
+    popup.style.transform='translate(-50%,-50%) rotate('+v148Deg+'deg)';
     const dismiss=function(ev){
       if(!popup.contains(ev.target) && ev.target!==tokenElement){
         popup.remove();document.removeEventListener('pointerdown',dismiss,true);
@@ -1521,6 +1531,140 @@
 })();
 </script>
 
+
+
+<script>
+/* ===== V148: screen lock + বাংলা লুডু master on/off switch ===== */
+(function(){
+  /* ---- Master switch: ON = inner options work; OFF = all inner
+     options inactive (flags forced off, individual prefs kept in
+     storage and restored when switched back on). ---- */
+  var MKEY='eLudu_bangla_ludo_v148';
+  function stored(k,def){ try{var v=localStorage.getItem(k); return v===null?def:v==='true';}catch(e){return def;} }
+  window.v148BanglaOn = stored(MKEY,true);
+  function syncAll(){
+    if(window.v143SyncManualDiceUI)window.v143SyncManualDiceUI();
+    if(window.v98SyncHomeBackUI)window.v98SyncHomeBackUI();
+    if(window.v150SyncAutoLastTokenDiceUI)window.v150SyncAutoLastTokenDiceUI();
+    if(window.v109SyncFacingUI)window.v109SyncFacingUI();
+    try{ if(typeof v136SyncPairBlockUI==='function')v136SyncPairBlockUI(); }catch(e){}
+    try{
+      var box=document.getElementById('v72-auto-capture-checkbox');
+      var st=document.getElementById('v72-auto-capture-status');
+      if(box&&typeof v72AutoCapture!=='undefined')box.checked=!!v72AutoCapture;
+      if(st&&typeof v72AutoCapture!=='undefined')st.innerText=v72AutoCapture?'অন':'অফ';
+    }catch(e){}
+    var cb=document.getElementById('v148-bangla-checkbox');
+    var status=document.getElementById('v148-bangla-status');
+    if(cb)cb.checked=!!window.v148BanglaOn;
+    if(status)status.textContent=window.v148BanglaOn?'অন':'অফ';
+    var sub=document.getElementById('dice-submenu');
+    if(sub)sub.classList.toggle('v148-off',!window.v148BanglaOn);
+  }
+  function apply(){
+    var on=!!window.v148BanglaOn;
+    window.v143ManualDiceEnabled = on ? stored('ludo_v143_manual_dice_enabled',false) : false;
+    if(!on){ window.v143ManualDicePool=[]; window.v143ManualDiceChosenValues=null; window.v143ManualDiceBonusRolls=0;
+      var p=document.getElementById('v143-manual-dice-popup'); if(p)p.remove(); }
+    try{ homeBackEnabled = on ? stored('eLudu_home_back_v98',false) : false; }catch(e){}
+    window.v150AutoLastTokenDiceEnabled = on ? stored('ludo_v150_auto_last_token_dice',false) : false;
+    try{ v72AutoCapture = on ? stored('eLudu_v72_auto_capture',true) : false; }catch(e){}
+    try{ v136PairBlockEnabled = on ? stored('eLudu_v136_pair_block',true) : false; }catch(e){}
+    window.v109TokenFacing = on ? stored('eLudu_token_facing_v109',true) : false;
+    syncAll();
+    try{ if(typeof v109UpdateFacing==='function')v109UpdateFacing(); }catch(e){}
+    try{ if(typeof renderTokens==='function')renderTokens(); }catch(e){}
+  }
+  window.toggleV148Bangla=function(event){
+    if(event&&event.stopPropagation)event.stopPropagation();
+    window.v148BanglaOn=!window.v148BanglaOn;
+    try{localStorage.setItem(MKEY,String(window.v148BanglaOn));}catch(e){}
+    apply();
+    if(typeof updateLog==='function')updateLog(window.v148BanglaOn?'🎲 বাংলা লুডু অন — ভিতরের অপশনগুলো চালু':'🎲 বাংলা লুডু অফ — ভিতরের সব অপশন বন্ধ');
+  };
+  window.v148ApplyBangla=apply;
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply);
+  else apply();
+
+  /* ---- Screen lock: tap 🔒 locks everything except dice roll and
+     token moves; press-and-hold ~2.5s unlocks. ---- */
+  var locked=false, holdTimer=null, holdStart=0, rafId=0;
+  var btn=document.createElement('button');
+  btn.id='v148-lock-btn'; btn.type='button';
+  btn.setAttribute('aria-label','স্ক্রিন লক');
+  btn.setAttribute('data-no-translate','1');
+  btn.innerHTML='🔓<span id="v148-lock-progress"><i></i></span>';
+  var toast=document.createElement('div');
+  toast.id='v148-lock-toast'; toast.setAttribute('data-no-translate','1');
+  document.body.appendChild(toast);
+  var toastTimer=0;
+  function showToast(t){ toast.textContent=t; toast.style.display='block';
+    clearTimeout(toastTimer); toastTimer=setTimeout(function(){toast.style.display='none';},2600); }
+  function place(){
+    var chat=document.getElementById('v137-chat-btn');
+    var menuBox=document.getElementById('menu-trigger-container');
+    if(chat&&chat.parentNode){ if(btn.nextSibling!==chat)chat.parentNode.insertBefore(btn,chat); return true; }
+    if(menuBox&&btn.parentNode!==menuBox){ menuBox.insertBefore(btn,menuBox.firstChild); return false; }
+    return false;
+  }
+  place();
+  var tries=0, iv=setInterval(function(){ if(place()||++tries>120)clearInterval(iv); },250);
+  try{ new MutationObserver(function(){place();}).observe(document.body,{childList:true,subtree:true}); }catch(e){}
+  function setLocked(v){
+    locked=v;
+    document.body.classList.toggle('v148-locked',v);
+    btn.firstChild.textContent=v?'🔒':'🔓';
+    if(v){ var d=document.getElementById('menu-dropdown'); if(d)d.classList.remove('show');
+      var c=document.getElementById('v137-chat'); if(c)c.style.display='none';
+      showToast('🔒 লক হয়েছে — খুলতে তালা চেপে ধরে রাখুন'); }
+    else showToast('🔓 লক খুলেছে');
+  }
+  window.v148IsLocked=function(){return locked;};
+  function allowedTarget(t){
+    if(!t||!t.closest)return false;
+    return !!(t.closest('#v148-lock-btn')||t.closest('.token')||
+      t.closest('.card-dice-box')||t.closest('#v146-dice')||
+      t.closest('#v143-manual-dice-popup')||t.closest('#v98-home-choice')||
+      t.closest('#v102-pair-choice'));
+  }
+  ['pointerdown','click','touchstart'].forEach(function(type){
+    document.addEventListener(type,function(ev){
+      if(!locked)return;
+      if(allowedTarget(ev.target))return;
+      ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+    },true);
+  });
+  document.addEventListener('contextmenu',function(ev){ if(locked&&!allowedTarget(ev.target))ev.preventDefault(); },true);
+  function cancelHold(){
+    if(holdTimer){clearTimeout(holdTimer);holdTimer=null;}
+    cancelAnimationFrame(rafId);
+    var bar=document.getElementById('v148-lock-progress');
+    if(bar){bar.style.display='none';bar.firstChild.style.width='0';}
+  }
+  btn.addEventListener('pointerdown',function(ev){
+    ev.preventDefault(); ev.stopPropagation();
+    if(!locked){ setLocked(true); return; }
+    holdStart=Date.now();
+    var bar=document.getElementById('v148-lock-progress');
+    if(bar)bar.style.display='block';
+    var step=function(){
+      var p=Math.min(1,(Date.now()-holdStart)/2500);
+      if(bar)bar.firstChild.style.width=(p*100)+'%';
+      if(p<1&&holdTimer)rafId=requestAnimationFrame(step);
+    };
+    rafId=requestAnimationFrame(step);
+    holdTimer=setTimeout(function(){ cancelHold(); setLocked(false); },2500);
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(function(type){
+    btn.addEventListener(type,function(ev){
+      ev.preventDefault(); ev.stopPropagation();
+      if(locked&&holdTimer){ var held=Date.now()-holdStart; cancelHold();
+        if(held<2500)showToast('খুলতে তালা কয়েক সেকেন্ড চেপে ধরে রাখুন'); }
+    });
+  });
+  btn.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();});
+})();
+</script>
 
 <style id="v50-license-styles">
 #v50-license-gate{display:none;position:fixed;inset:0;z-index:999999;background:linear-gradient(145deg,#101827,#172b46);color:#fff;overflow:auto;padding:22px;box-sizing:border-box;font-family:Arial,sans-serif}
@@ -1602,7 +1746,7 @@
  </div>
 </div>
 <script type="module" src="subscription-v50.js?v=145"></script>
-<script>var s=document.createElement("script");s.type="module";s.src="online.js?v="+Date.now();document.body.appendChild(s);</script>
+<script type="module" src="online.js"></script>
 
 
 <style id="v50-subscription-panel-style">
