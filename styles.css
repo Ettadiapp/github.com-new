@@ -6704,3 +6704,183 @@ body.v148-locked #v03-back-button,body.v148-locked #v137-chat-btn,body.v148-lock
   background-size:calc(var(--cell)*.98) calc(var(--cell)*.98)!important;
   background-position:19.3% 19.3%,80.7% 19.3%,19.3% 80.7%,80.7% 80.7%!important;
 }
+
+/* ===== V152: (1) পিন লাটিম slimmer (width 102% -> 88%, height
+   116% SAME, dot stays a perfect circle: 72% of 88 = 63.4% size,
+   54.6% of 116 = 63.4% size); (2) can-move ring slightly SMALLER
+   than v151 on every design, one consistent structure — outer
+   BLACK circle line, inside it the orange dashed/toothed ring
+   rotating via the JS variable (Spin Pin system); (3) glide clone
+   + আবার ঘুরবে hold popup. Other designs/options unchanged. ===== */
+.token.v62-art.design-pawn .v62-core{
+  width:calc(88% * var(--v62-size))!important;
+  height:calc(116% * var(--v62-size))!important;
+}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-core{
+  width:calc(88% * var(--v62-size))!important;
+  height:calc(116% * var(--v62-size))!important;
+}
+.token.v62-art.design-pawn .v62-core::after{
+  top:11%!important;
+  width:72%!important;height:54.6%!important;
+}
+.v56-preview.token-style-pawn,
+#standard-ludo-setup .standard-token-preview.pawn{
+  background:radial-gradient(circle at 50% 38%,#35b6f0 0 29%,#0b6ea8 32%,rgba(255,255,255,0) 35%),linear-gradient(105deg,#ffffff,#eef2f6 78%,#dde4ec)!important;
+  clip-path:polygon(50% 0%,65.5% 2%,79.2% 9%,88.7% 22%,90.4% 38%,86.1% 56%,75.8% 74%,62% 89%,50% 100%,38% 89%,24.2% 74%,13.9% 56%,9.6% 38%,11.3% 22%,20.8% 9%,34.5% 2%)!important;
+}
+/* (2) Gear designs (classic-star / 3D-coin / পিন লাটিম): orange
+   dashed ring inside an outer black circle line (box-shadow ring),
+   rotating from the JS variable like Spin Pin. Normal size a bit
+   smaller: classic/coin 210% -> 190%, পিন লাটিম 128% -> 118%. */
+.token.v62-art.design-classic .v24-gear,
+.token.v62-art.design-coin .v24-gear{
+  left:50%!important;top:50%!important;
+  width:190%!important;height:190%!important;
+  border:5px dashed #ff8a00!important;
+  border-radius:50%!important;
+  background:transparent!important;
+  clip-path:none!important;
+  -webkit-mask:none!important;mask:none!important;
+  box-shadow:0 0 0 2px #000000,0 0 8px rgba(255,138,0,.55)!important;
+  animation:none!important;
+  transform:translate(-50%,-50%) rotate(var(--v114-ring-rot,0deg))!important;
+  transform-origin:center center!important;
+}
+.token.v62-art.design-pawn .v24-gear{
+  width:calc(118% * var(--v62-size))!important;
+  height:calc(118% * var(--v62-size))!important;
+  border:4px dashed #ff8a00!important;
+  border-radius:50%!important;
+  background:transparent!important;
+  clip-path:none!important;
+  -webkit-mask:none!important;mask:none!important;
+  box-shadow:0 0 0 2px #000000,0 0 8px rgba(255,138,0,.55)!important;
+  animation:none!important;
+  transform:translate(-50%,-50%) rotate(var(--v114-ring-rot,0deg))!important;
+  transform-origin:center center!important;
+}
+.token.v62-art .v24-gear::before,
+.token.v62-art .v24-gear::after{content:none!important;display:none!important}
+/* Spin Pin: same structure, ring a bit smaller (inset -8 -> -6,
+   border 6 -> 5), black circle line outside the orange dashes. */
+.token.v62-art.design-spinpin .v62-wheel::before{
+  inset:-6px!important;
+  border:5px dashed #ff8a00!important;
+  box-shadow:0 0 0 2px #000000!important;
+}
+/* Stacked/star mini tokens: still clearly visible, modestly
+   smaller than v151 (215%/9px -> 190%/7px, classic/coin 360% ->
+   320%, spinpin inset -20/10px -> -16/8px). */
+.token.v62-art.v147-mini.can-move .v24-gear{
+  width:calc(190% * var(--v62-size))!important;
+  height:calc(190% * var(--v62-size))!important;
+  border-width:7px!important;
+}
+.token.v62-art.design-classic.v147-mini.can-move .v24-gear,
+.token.v62-art.design-coin.v147-mini.can-move .v24-gear{
+  width:320%!important;
+  height:320%!important;
+  border-width:7px!important;
+}
+.token.v62-art.design-spinpin.v147-mini.can-move .v62-wheel::before{
+  inset:-16px!important;
+  border:8px dashed #ff8a00!important;
+  box-shadow:0 0 0 2px #000000!important;
+}
+/* (3) Smooth-glide clone + আবার ঘুরবে hold popup. */
+.token.v152-glide-clone{overflow:visible!important;pointer-events:none!important}
+#v152-loop-backdrop{position:fixed;inset:0;z-index:99998;background:transparent}
+#v152-loop-choice{position:fixed;z-index:99999;background:#12233d;border:1.5px solid rgba(255,255,255,.35);border-radius:999px;padding:5px;box-shadow:0 10px 26px rgba(0,0,0,.55)}
+#v152-loop-choice button{border:0;border-radius:999px;padding:8px 14px;font-size:13.5px;font-weight:700;color:#fff;cursor:pointer;white-space:nowrap;font-family:inherit;background:linear-gradient(180deg,#b06ce8,#7d3ff2)}
+
+/* ===== V153: (1) পিন লাটিম slimmer again (width 88% -> 80%,
+   height 116% SAME, dot stays round: 79% of 80 = 63.2,
+   54.5% of 116 = 63.2); (2) can-move ring: NO black outer
+   circle line — only the orange toothed/dashed ring outside,
+   rotating, slightly smaller than v151 (v152 sizes kept);
+   hold robustness (no long-press callout / scroll steal). ===== */
+.token.v62-art.design-pawn .v62-core{
+  width:calc(80% * var(--v62-size))!important;
+  height:calc(116% * var(--v62-size))!important;
+}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn .v62-core{
+  width:calc(80% * var(--v62-size))!important;
+  height:calc(116% * var(--v62-size))!important;
+}
+.token.v62-art.design-pawn .v62-core::after{
+  top:11%!important;
+  width:79%!important;height:54.5%!important;
+}
+.token.v62-art.design-classic .v24-gear,
+.token.v62-art.design-coin .v24-gear,
+.token.v62-art.design-pawn .v24-gear{
+  box-shadow:0 0 8px rgba(255,138,0,.55)!important;
+}
+.token.v62-art.design-spinpin .v62-wheel::before,
+.token.v62-art.design-spinpin.v147-mini.can-move .v62-wheel::before{
+  box-shadow:none!important;
+}
+.token{
+  -webkit-touch-callout:none!important;
+  touch-action:none!important;
+}
+
+/* ===== V155: centre-home finished icons — one row along the
+   outer black border of the own colour triangle (movement.js
+   positions), slightly bigger so the design stays recognisable
+   (pin/star/coin/spinpin), facing own court as before (V148).
+   Classic/coin outer wheel shrunk in home only so neighbouring
+   icons in the row do not overlap into unreadable rings. ===== */
+.center-home .home-zone .token.home-finished-token.v147-home-mini{
+  transform:translate(-50%,-50%) scale(.52)!important;
+}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-classic .v62-wheel{width:calc(84% * var(--v62-size))!important;height:calc(84% * var(--v62-size))!important}
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-coin .v62-wheel{width:calc(86% * var(--v62-size))!important;height:calc(89% * var(--v62-size))!important}
+
+/* ===== V156: centre-home pin designs (লোকেশন পিন / Spin Pin)
+   smaller so 4 side-by-side along the black border do not
+   overlap; row moved closer to the border in movement.js.
+   Classic/coin home icons unchanged (V155 scale .52). ===== */
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-pawn,
+.center-home .home-zone .token.home-finished-token.v147-home-mini.design-spinpin{
+  transform:translate(-50%,-50%) scale(.42)!important;
+}
+
+/* ===== V157: সেভ খেলা ===== */
+#v157-save-btn{width:48px;height:48px;min-width:48px;border-radius:50%;border:3px solid #fff;background:linear-gradient(135deg,#7b1fa2,#4a148c);color:#fff;font-size:20px;box-shadow:0 6px 16px rgba(0,0,0,.3);cursor:pointer;margin-right:10px;flex:none;pointer-events:auto!important;-webkit-tap-highlight-color:transparent}
+body.v148-locked #v157-save-btn{opacity:.32!important}
+#v157-panel{position:fixed;inset:0;z-index:999990;background:rgba(5,12,28,.72);overflow:auto;padding:14px;box-sizing:border-box}
+#v157-panel .v157-card{max-width:480px;margin:4vh auto;background:#fff;color:#172033;border-radius:18px;padding:16px;box-shadow:0 15px 45px rgba(0,0,0,.35)}
+#v157-panel .v157-head{display:flex;align-items:center;justify-content:space-between;font-size:20px}
+#v157-panel .v157-x{border:0;background:#e8edf5;border-radius:50%;width:34px;height:34px;font-size:16px;cursor:pointer}
+#v157-panel .v157-sub{color:#64748b;font-size:13px;margin:6px 0 10px}
+#v157-panel .v157-empty{padding:22px 10px;text-align:center;color:#64748b}
+#v157-panel .v157-game{border:1px solid #dce5f2;border-radius:14px;padding:12px;margin:10px 0;background:#f8fbff}
+#v157-panel .v157-gtop{font-weight:700;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#v157-panel .v157-status{margin-left:auto;color:#166534;font-size:13px}
+#v157-panel .v157-players{margin:7px 0;color:#334155;font-size:14px;line-height:1.7}
+#v157-panel .v157-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 2px;vertical-align:-1px}
+#v157-panel .v157-actions{display:flex;flex-wrap:wrap;gap:7px}
+#v157-panel .v157-actions button{flex:1 1 42%;border:0;border-radius:10px;padding:11px 6px;background:#1769d2;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+#v157-panel .v157-actions button.v157-del{background:#e11d48}
+#v157-panel .v157-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+#v157-panel .v157-table th,#v157-panel .v157-table td{border-bottom:1px solid #e2e8f0;padding:7px 3px;text-align:center}
+#v157-panel .v157-table td:first-child{text-align:left;font-weight:700}
+#v157-replay-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));z-index:999991;display:flex;align-items:center;gap:7px;background:rgba(10,24,48,.94);color:#fff;border-radius:16px;padding:9px 11px;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:94vw;box-sizing:border-box}
+#v157-replay-bar button{border:0;border-radius:10px;background:#1769d2;color:#fff;font-weight:700;padding:9px 11px;font-size:15px;cursor:pointer;flex:none}
+#v157-replay-bar .v157-rlabel{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ===== V158: সেভ খেলা panel full-width, no clipped table ===== */
+#v157-panel{padding:8px!important;width:100%;left:0;right:0}
+#v157-panel .v157-card{max-width:none!important;width:100%;margin:0 auto!important;padding:12px 10px;box-sizing:border-box}
+#v157-panel .v157-game{padding:10px 8px;box-sizing:border-box}
+#v157-panel .v157-gtop{font-size:15px}
+#v157-panel .v158-gname{word-break:break-word;min-width:0}
+#v157-panel .v158-rename{border:0;background:#e8edf5;border-radius:8px;padding:4px 8px;font-size:14px;cursor:pointer;flex:none}
+#v157-panel .v157-status{font-size:12px}
+#v157-panel .v157-players{font-size:13px;word-break:break-word}
+#v157-panel .v157-actions button{font-size:13px;padding:10px 4px;min-width:0}
+#v157-panel .v157-table{font-size:11px;table-layout:fixed}
+#v157-panel .v157-table th,#v157-panel .v157-table td{padding:6px 1px;word-break:break-word;overflow-wrap:anywhere}
+#v157-panel .v157-table th:first-child,#v157-panel .v157-table td:first-child{width:26%}

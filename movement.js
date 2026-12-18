@@ -128,7 +128,7 @@ function v71OnlyOneMovableAuto(color, movable) {
 function v58CreateTokenTrail(color, indices) {
     if (!Array.isArray(indices)) return;
     indices.forEach(index => {
-        const selector = `.token[data-v58-color="${color}"][data-v58-index="${index}"]:not(.v58-token-trail)`;
+        const selector = `.token[data-v58-color="${color}"][data-v58-index="${index}"]:not(.v58-token-trail):not(.v152-glide-clone)`;
         const liveToken = document.querySelector(selector);
         if (!liveToken || !liveToken.parentElement) return;
         const ghost = liveToken.cloneNode(true);
@@ -161,14 +161,437 @@ function v58CreateTokenTrail(color, indices) {
     requestAnimationFrame(step);
 })();
 
+
+/* ===== V152 helpers =====
+   (3) Smooth glide: renderTokens() recreates token DOM every step,
+   which made movement jump cell-to-cell (বাধা বাধা). Now each step
+   captures the token's screen centre before the state change, then
+   a clone glides continuously (rAF transform, linear + subtle hop)
+   from the old centre to the new centre over the step interval,
+   while the real token waits hidden at the destination. Game state
+   commits at exactly the same moments as before, so online sync
+   (push on finishMove/nextTurn) is unaffected. */
+function v152CaptureRects(list) {
+    return (list || []).map(item => {
+        const el = document.querySelector(
+            '.token[data-v58-color="' + item.color + '"][data-v58-index="' + item.idx + '"]:not(.v58-token-trail):not(.v152-glide-clone)');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (!r.width) return null;
+        return { color: item.color, idx: item.idx,
+                 cx: r.left + r.width / 2, cy: r.top + r.height / 2,
+                 w: r.width, h: r.height };
+    }).filter(Boolean);
+}
+function v152Glide(captured, duration) {
+    if (!captured || !captured.length) return;
+    const dur = duration || 140;
+    captured.forEach(cap => {
+        const dest = document.querySelector(
+            '.token[data-v58-color="' + cap.color + '"][data-v58-index="' + cap.idx + '"]:not(.v58-token-trail):not(.v152-glide-clone)');
+        if (!dest) return;
+        const r = dest.getBoundingClientRect();
+        if (!r.width) return;
+        const destCx = r.left + r.width / 2, destCy = r.top + r.height / 2;
+        const dx0 = cap.cx - destCx, dy0 = cap.cy - destCy;
+        if (Math.abs(dx0) < 0.5 && Math.abs(dy0) < 0.5) return;
+        const clone = dest.cloneNode(true);
+        clone.classList.remove('can-move', 'turn-active', 'top-token', 'pair-team-active', 'v94-hop');
+        clone.classList.add('v152-glide-clone');
+        clone.removeAttribute('onclick'); clone.onclick = null;
+        clone.setAttribute('aria-hidden', 'true');
+        const cs = clone.style;
+        cs.setProperty('position', 'fixed', 'important');
+        cs.setProperty('left', destCx + 'px', 'important');
+        cs.setProperty('top', destCy + 'px', 'important');
+        cs.setProperty('width', r.width + 'px', 'important');
+        cs.setProperty('height', r.height + 'px', 'important');
+        cs.setProperty('margin', '0', 'important');
+        cs.setProperty('z-index', '99990', 'important');
+        cs.setProperty('pointer-events', 'none', 'important');
+        cs.setProperty('visibility', 'visible', 'important');
+        // V153: paint the clone AT the start cell on first frame (not
+        // destination), and register it so re-renders keep the real
+        // token hidden until the glide lands (no double token).
+        cs.setProperty('transform',
+            'translate(-50%,-50%) translate(' + dx0.toFixed(1) + 'px,' + dy0.toFixed(1) + 'px)', 'important');
+        document.body.appendChild(clone);
+        dest.style.visibility = 'hidden';
+        if (!window.__v153Gliding) window.__v153Gliding = {};
+        const v153Gen = (window.__v153Gliding[cap.color + ':' + cap.idx] || 0) + 1;
+        window.__v153Gliding[cap.color + ':' + cap.idx] = v153Gen;
+        clone.__v153Gen = v153Gen;
+        const scale0 = Math.max(0.3, Math.min(2.5, cap.w / r.width));
+        const start = performance.now();
+        let done = false;
+        const finish = () => {
+            if (done) return; done = true;
+            if (clone.parentNode) clone.remove();
+            // Only the LATEST glide for this token unhides it — an
+            // older clone finishing must not reveal the token while
+            // the next step's clone is still travelling.
+            if (window.__v153Gliding &&
+                window.__v153Gliding[cap.color + ':' + cap.idx] === clone.__v153Gen) {
+                delete window.__v153Gliding[cap.color + ':' + cap.idx];
+                document.querySelectorAll('.token[data-v58-color="' + cap.color + '"][data-v58-index="' + cap.idx + '"]:not(.v152-glide-clone)')
+                    .forEach(el => { el.style.visibility = ''; });
+            }
+        };
+        const frame = (now) => {
+            if (done) return;
+            const p = Math.min(1, (now - start) / dur);
+            const hop = Math.sin(p * Math.PI);
+            const x = destCx + dx0 * (1 - p);
+            const y = destCy + dy0 * (1 - p) - hop * 6;
+            const sc = scale0 + (1 - scale0) * p + hop * 0.07;
+            cs.setProperty('transform',
+                'translate(-50%,-50%) translate(' + (x - destCx).toFixed(1) + 'px,' +
+                (y - destCy).toFixed(1) + 'px) scale(' + sc.toFixed(3) + ')', 'important');
+            if (!window.__v152GlideSamples) window.__v152GlideSamples = [];
+            if (window.__v152GlideSamples.length < 400)
+                window.__v152GlideSamples.push({ t: Math.round(now - start), x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+            if (p < 1) requestAnimationFrame(frame);
+            else finish();
+        };
+        requestAnimationFrame(frame);
+        setTimeout(finish, dur + 160);
+    });
+}
+
+/* V152 (5) PAIR-BLOCK CAPTURE — implemented interpretation:
+   Pair-block (জোড়া বাধা) ON, local game only (never computer/online).
+   When ONE opponent token lands exactly on a cell holding exactly
+   TWO same-colour tokens (a pair), nobody is cut (existing rule) but
+   the cell is remembered as a "trap" (pair colour + attacker colour).
+   If the pair owner later moves ONE pair token away, leaving
+   1 pair token + that opponent single together, and then ANOTHER
+   token of the attacker's colour lands on the same cell, BOTH
+   sitting tokens are cut and sent to base: the remaining pair token
+   AND the attacker's earlier single (2 tokens total, one of each
+   player). The newly landed token stays. Any other landing, a
+   double/group landing, star cells, or counts other than exactly
+   1+1 sitting tokens follow the normal capture rules unchanged. */
+let v152PairTraps = {};
+function v152PairBlockLocal() {
+    return typeof v102PairEnabled === 'function' && v102PairEnabled() &&
+        !window.v137OnlineActive;
+}
+function v152RecordPairTrap(currentColor, key, opponents, movingGroupSize) {
+    if (movingGroupSize !== 1 || !v152PairBlockLocal()) return;
+    if (!opponents || opponents.length !== 2) return;
+    if (opponents[0].color !== opponents[1].color) return;
+    const mineHere = (tokens[currentColor] || []).filter(t => tokenPathKey(currentColor, t) === key);
+    if (mineHere.length !== 1) return;
+    v152PairTraps[key] = { pairColor: opponents[0].color, attackerColor: currentColor,
+                           attackerToken: mineHere[0] };
+}
+function v152PrunePairTraps() {
+    Object.keys(v152PairTraps).forEach(key => {
+        const trap = v152PairTraps[key];
+        const pairHere = (tokens[trap.pairColor] || [])
+            .filter(t => tokenPathKey(trap.pairColor, t) === key).length;
+        const attackerHere = trap.attackerToken &&
+            (tokens[trap.attackerColor] || []).includes(trap.attackerToken) &&
+            tokenPathKey(trap.attackerColor, trap.attackerToken) === key;
+        if (!attackerHere || pairHere < 1 || pairHere > 2) delete v152PairTraps[key];
+    });
+}
+function v152TryPairTrapCut(currentColor, pos, key, opponents, movingGroupSize, onComplete) {
+    const trap = v152PairTraps[key];
+    if (!trap || movingGroupSize !== 1 || !v152PairBlockLocal()) return false;
+    if (trap.attackerColor !== currentColor) return false;
+    const pairHere = (opponents || []).filter(o => o.color === trap.pairColor);
+    if (pairHere.length !== 1 || opponents.length !== 1) return false;
+    const mineHere = (tokens[currentColor] || []).filter(t => tokenPathKey(currentColor, t) === key);
+    if (mineHere.length !== 2) return false;
+    // The sitting token is the exact token recorded when the trap
+    // was set (both attacker tokens may share the same pos value).
+    const earlier = trap.attackerToken;
+    if (!earlier || !mineHere.includes(earlier)) return false;
+    delete v152PairTraps[key];
+    v152PerformDoubleCut(currentColor, trap.pairColor, pairHere[0].token, earlier, onComplete);
+    return true;
+}
+function v152PerformDoubleCut(currentColor, pairColor, pairToken, earlierToken, onComplete) {
+    const captureBonus = diceValue !== 6;
+    updateLog('💥 জোড়া বাধার ফাঁদ! ' + (playerNames[pairColor] || pairColor) +
+        ' ও ' + (playerNames[currentColor] || currentColor) + ' — দুই পক্ষের ১টি করে গুটি কাটা গেছে!' +
+        (captureBonus ? ' + বোনাস দান' : ''));
+    bonusTurn = captureBonus;
+    if (typeof playTokenCaptureSound === 'function') playTokenCaptureSound();
+    const cutList = [pairToken, earlierToken];
+    function animateOne(i) {
+        if (i >= cutList.length) { renderTokens(); onComplete(); return; }
+        const t = cutList[i];
+        if (t.pos > 0) {
+            t.pos--;
+            if (typeof playTokenBackSound === 'function') playTokenBackSound();
+            renderTokens();
+            setTimeout(() => animateOne(i), 20);
+        } else {
+            t.pos = -1; t.loopBack = false;
+            renderTokens();
+            setTimeout(() => animateOne(i + 1), 30);
+        }
+    }
+    animateOne(0);
+}
+
+/* V152 (6) STAR PAIR HOLD: 2 own tokens on one star cell + even
+   roll + pair rule on (local only): press-and-hold ~1.2s reveals
+   the ডাবল/সিঙ্গেল choice (pair moves half the roll). The normal
+   tap still moves a single token; the existing non-star pair
+   popup is unchanged. Auto-move is held back while this choice
+   exists, like the normal pair Double choice. */
+function v152StarPairLegalFor(color, token, sum) {
+    if (!v152PairBlockLocal()) return false;
+    if (typeof botPlayers !== 'undefined' && botPlayers.includes(color)) return false;
+    if (!token || !sum || sum % 2 !== 0) return false;
+    if (token.pos < 0 || token.pos >= v99LaneStart(token)) return false;
+    const key = tokenPathKey(color, token);
+    if (!key || !(specialCells[key] && String(specialCells[key]).includes('star-cell'))) return false;
+    if (typeof v102PairPartnerIndex !== 'function' || v102PairPartnerIndex(color, token) < 0) return false;
+    return token.pos + sum / 2 <= v99HomePos(token);
+}
+function v152StarPairContext(color, token) {
+    if (!v152StarPairLegalFor(color, token, diceValue)) return null;
+    return { partner: v102PairPartnerIndex(color, token), half: diceValue / 2, star: true };
+}
+
+/* V154 (2) BACK AUTO-OFF: home-back ON but ALL of the player's
+   unfinished tokens are inside the home lane -> back is disabled
+   automatically (no drag-back, no back/pass popup, no loop-again);
+   with no legal move the dice passes to the next player by itself.
+   Any token outside the lane keeps back available as before. */
+function v154AllUnfinishedInLane(color) {
+    const list = (tokens[color] || []).filter(Boolean);
+    const unfinished = list.filter(t => t.pos !== v99HomePos(t));
+    if (!unfinished.length) return false;
+    return unfinished.every(t => t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t));
+}
+function v154BackAvailableFor(color) {
+    return typeof v105HomeBackActive === 'function' && v105HomeBackActive() &&
+        !v154AllUnfinishedInLane(color);
+}
+
+/* V154 (3) PAIR HOLD-ONLY: pair move only by press-and-hold.
+   2+ same-colour tokens on one cell (star, track or home lane,
+   including a pair formed en route) + even roll -> hold reveals
+   the double/single popup. Plain tap = normal single move, no
+   automatic popup. Mixed team pair follows the same hold rule. */
+function v154PairHoldContext(color, token, sum) {
+    if (!v152PairBlockLocal()) return null;
+    if (typeof botPlayers !== 'undefined' && botPlayers.includes(color)) return null;
+    if (!token || !sum || sum % 2 !== 0) return null;
+    const half = sum / 2;
+    if (token.pos >= v99LaneStart(token) && token.pos < v99HomePos(token)) {
+        const list = tokens[color] || [];
+        let partner = -1;
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t && t !== token && t.pos === token.pos) { partner = i; break; }
+        }
+        if (partner < 0 || token.pos + half > v99HomePos(token)) return null;
+        return { partner: partner, half: half, lane: true };
+    }
+    if (token.pos < 0 || token.pos >= v99LaneStart(token)) return null;
+    const partner = v102PairPartnerIndex(color, token);
+    if (partner >= 0) {
+        if (token.pos + half > v99HomePos(token)) return null;
+        if (typeof movementBlocked === 'function' && movementBlocked(color, token, half, 2)) return null;
+        const key = tokenPathKey(color, token);
+        const star = !!(key && specialCells[key] && String(specialCells[key]).includes('star-cell'));
+        return { partner: partner, half: half, star: star };
+    }
+    if (typeof v108MixedDoubleLegalFor === 'function' && v108MixedDoubleLegalFor(color, token, sum)) {
+        const found = v108MixedPairPartner(color, token);
+        if (found) return { mixed: true, partnerColor: found.partnerColor,
+                            partner: found.partnerIndex, half: half };
+    }
+    return null;
+}
+function v154PairHoldLegalFor(color, token, sum) {
+    return !!v154PairHoldContext(color, token, sum);
+}
+
+/* V152 (7) BACK EXTENSION "আবার ঘুরবে" — implemented interpretation:
+   পাকা গুটি ব্যাকে ON, local only. A token in the last 6 track cells
+   before its home-lane entrance (pos laneStart-6 .. laneStart-1),
+   on its owner's rolled turn, press-and-hold ~1.2s reveals
+   "আবার ঘুরবে". Tapping it spends the current roll moving forward,
+   but the token becomes কাঁচা (loopBack): it passes the lane
+   entrance, circles the whole board again, and only then can enter
+   the lane (existing loopBack route, lane at 103). Already-looped
+   tokens may loop again the same way. Normal tap = normal move. */
+function v152LoopEligible(color, token) {
+    if (!token || window.v137OnlineActive) return false;
+    if (typeof v105HomeBackActive !== 'function' || !v105HomeBackActive()) return false;
+    if (v154AllUnfinishedInLane(color)) return false; // V154: all in lane, back off
+    if (typeof botPlayers !== 'undefined' && botPlayers.includes(color)) return false;
+    const ls = v99LaneStart(token);
+    // V153: last 6 track cells before the lane mouth AND the lane
+    // cells themselves (token at the পাকা ঘর mouth / just inside).
+    return token.pos >= ls - 6 && token.pos < v99HomePos(token);
+}
+function v152LoopChoicePending(color, token) {
+    return v152LoopEligible(color, token) && hasRolled && !isMoving &&
+        color === activePlayers[currentPlayerIndex];
+}
+function v152ShowLoopChoice(color, tokenIndex, tokenElement) {
+    const old = document.getElementById('v152-loop-choice');
+    if (old) old.remove();
+    const oldBd = document.getElementById('v152-loop-backdrop');
+    if (oldBd) oldBd.remove();
+    const bd = document.createElement('div');
+    bd.id = 'v152-loop-backdrop';
+    bd.setAttribute('data-no-translate', '1');
+    const pop = document.createElement('div');
+    pop.id = 'v152-loop-choice';
+    pop.setAttribute('data-no-translate', '1');
+    pop.innerHTML = '<button type="button" id="v152-loop-btn">🔄 আবার ঘুরবে</button>';
+    document.body.appendChild(bd);
+    document.body.appendChild(pop);
+    let v153Executed = false;
+    const close = () => { pop.remove(); bd.remove(); pendingMoveChoice = false;
+        // V153: manual-dice hold cancelled — give the banked dice back.
+        if (!v153Executed && window.__v153HoldManual) {
+            window.__v153HoldManual = null;
+            window.v143ManualDiceChosenValues = null;
+        } };
+    bd.onclick = close;
+    pop.querySelector('#v152-loop-btn').onclick = () => {
+        v153Executed = true;
+        close();
+        const token = tokens[color] && tokens[color][tokenIndex];
+        if (!token || !hasRolled || isMoving) return;
+        if (color !== activePlayers[currentPlayerIndex]) return;
+        const v153InLane = token.pos >= v99LaneStart(token);
+        if (!v153InLane && !getMovable(color).some(item => item.idx === tokenIndex)) return;
+        if (!v153InLane && movementBlocked(color, token, diceValue, 1)) {
+            updateLog('⛔ সামনে দুই গুটির ডাবল ব্লক আছে।');
+            return;
+        }
+        if (token.loopBack) token.pos -= 52;
+        token.loopBack = true;
+        updateLog('🔄 ' + (playerNames[color] || color) + '-এর গুটি আবার ঘুরবে — পাকা ঘরে না ঢুকে পুরো বোর্ড ঘুরে আসবে।');
+        executeTokenMove(color, tokenIndex, 1);
+    };
+    pendingMoveChoice = true;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let left = window.innerWidth / 2 - pw / 2;
+    let top = window.innerHeight / 2 - ph / 2;
+    if (tokenElement && tokenElement.getBoundingClientRect) {
+        const r = tokenElement.getBoundingClientRect();
+        left = r.left + r.width / 2 - pw / 2;
+        top = r.top - ph - 8;
+        if (top < 6) top = r.bottom + 8;
+    }
+    left = Math.max(6, Math.min(left, window.innerWidth - pw - 6));
+    top = Math.max(6, Math.min(top, window.innerHeight - ph - 6));
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+}
+function v153ManualHoldPick(color, tokenIndex, token, wantEven) {
+    // V153: in manual-dice mode the banked pool is the roll — find a
+    // legal combination (even sum for star ডাবল) and stage it as the
+    // chosen values so the existing choice popups/move paths work.
+    const pool = window.v143ManualDicePool || [];
+    if (!pool.length) return false;
+    let best = null;
+    for (let mask = 1; mask < (1 << pool.length); mask++) {
+        const values = []; let sum = 0;
+        for (let i = 0; i < pool.length; i++) if (mask & (1 << i)) { values.push(pool[i]); sum += pool[i]; }
+        if (wantEven && sum % 2 !== 0) continue;
+        const legal = wantEven ? v154PairHoldLegalFor(color, token, sum)
+            : (token.pos >= v99LaneStart(token) || (token.pos >= 0 &&
+               token.pos + sum <= v99HomePos(token) && !movementBlocked(color, token, sum, 1)));
+        if (legal && (!best || values.length < best.values.length)) best = { values, sum };
+    }
+    if (!best) return false;
+    window.v143ManualDiceChosenValues = best.values.slice();
+    window.__v153HoldManual = true;
+    diceValue = best.sum;
+    hasRolled = true;
+    return true;
+}
+function v152TryHold(color, tokenIndex, tokenElement) {
+    if (isMoving || window.v137OnlineActive) return false;
+    if (color !== activePlayers[currentPlayerIndex]) return false;
+    if (typeof botPlayers !== 'undefined' && botPlayers.includes(color)) return false;
+    const token = tokens[color] && tokens[color][tokenIndex];
+    if (!token) return false;
+    const v153Manual = window.v143ManualDiceEnabled && window.v143ManualDicePool &&
+        window.v143ManualDicePool.length && !window.v143ManualDiceChosenValues;
+    if (!hasRolled && !v153Manual) {
+        // V153: hold before rolling arms আবার ঘুরবে; the next roll
+        // then moves this token around again automatically.
+        if (v152LoopEligible(color, token)) {
+            window.__v153LoopArmed = { color: color, idx: tokenIndex };
+            updateLog('🔄 আবার ঘুরবে ঠিক আছে — এখন ছক্কা মারুন, এই গুটি পাকা ঘরে না ঢুকে আবার ঘুরবে।');
+            return true;
+        }
+        return false;
+    }
+    if (v153Manual) {
+        // V154: even pool combo + pair -> double/single first,
+        // otherwise loop-again.
+        if (v153ManualHoldPick(color, tokenIndex, token, true)) {
+            const pairCtx = v154PairHoldContext(color, token, diceValue);
+            if (pairCtx) {
+                v102ShowPairChoice(color, tokenIndex, tokenElement,
+                    getMovable(color).some(item => item.idx === tokenIndex), pairCtx);
+                return true;
+            }
+            window.__v153HoldManual = null;
+            window.v143ManualDiceChosenValues = null;
+        }
+        if (v152LoopEligible(color, token) && v153ManualHoldPick(color, tokenIndex, token, false)) {
+            v152ShowLoopChoice(color, tokenIndex, tokenElement);
+            return true;
+        }
+        return false;
+    }
+    // V154: hold-only pair popup (star/track/lane, even roll).
+    const pairCtx = v154PairHoldContext(color, token, diceValue);
+    if (pairCtx) {
+        const singleMovable = getMovable(color).some(item => item.idx === tokenIndex);
+        v102ShowPairChoice(color, tokenIndex, tokenElement, singleMovable, pairCtx);
+        return true;
+    }
+    if (v152LoopEligible(color, token) &&
+        getMovable(color).some(item => item.idx === tokenIndex) &&
+        !movementBlocked(color, token, diceValue, 1)) {
+        v152ShowLoopChoice(color, tokenIndex, tokenElement);
+        return true;
+    }
+    return false;
+}
+
+/* V152 (8) LAST TOKEN SIX PASS: the player's only unfinished token
+   is in the home lane and a 6 cannot move it (overshoot) — the turn
+   passes to the next player immediately, no tap, no ব্যাক/পাস popup,
+   no bonus-six trap. Local games only (not online, not doubles). */
+function v152LastTokenLaneStuck(color) {
+    if (window.v137OnlineActive) return false;
+    if (typeof doublePlayerEnabled !== 'undefined' && doublePlayerEnabled) return false;
+    const list = (tokens[color] || []).filter(Boolean);
+    if (!list.length) return false;
+    const unfinished = list.filter(t => t.pos !== v99HomePos(t));
+    if (unfinished.length !== 1) return false;
+    const t = unfinished[0];
+    return t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t) &&
+        t.pos + 6 > v99HomePos(t);
+}
+
 function renderTokens() {
     /* V42: movement animation is triggered after DOM position update */
     v70AssignCompletedRanks();
     v72CheckGameOver();
+    try { v152PrunePairTraps(); } catch (e) {}
     // V102: render the recorded 1/2/3 winner number in the player's court
     // on every board refresh, regardless of token count (1/2/4/6/8).
     if (typeof v77RenderRankBadges === 'function') v77RenderRankBadges();
-    document.querySelectorAll('.token:not(.v58-token-trail)').forEach(t => t.remove());
+    document.querySelectorAll('.token:not(.v58-token-trail):not(.v152-glide-clone)').forEach(t => t.remove()); // V153: glide clone survives re-render
 
     // Home count reset/update করার জন্য পুরনো count badge সরানো হবে না, শুধু value reset হবে।
     ['blue','red','green','yellow'].forEach(color => {
@@ -193,6 +616,9 @@ function renderTokens() {
         const homeZoneCleanup = document.getElementById(`home-${color}`);
         if (homeZoneCleanup) homeZoneCleanup.querySelectorAll('.home-finished-count').forEach(el => el.remove());
         let homeCount = 0;
+        // V155: total finished, so centre-home icons can be centred
+        // in one row along the outer black edge of the triangle.
+        const v155HomeTotal = tokens[color].filter(t => t.pos === v99HomePos(t)).length;
 
         tokens[color].forEach((t, idx) => {
             const tokenElem = document.createElement('div');
@@ -229,13 +655,40 @@ function renderTokens() {
             tokenElem.onclick = () => {
                 // V107: a swipe just before this click already moved the token.
                 if (tokenElem.__v107SwipeAt && Date.now() - tokenElem.__v107SwipeAt < 600) return;
+                // V152: a press-and-hold just opened a choice popup.
+                if (tokenElem.__v152HoldAt && Date.now() - tokenElem.__v152HoldAt < 2500) return;
                 moveToken(color, idx, tokenElem);
             };
             // V107: pushing/swiping the token (at its base or its tip,
             // in any direction) moves it exactly like a tap.
             let v107DownPos = null;
-            const v107PressStart = (x, y) => { v107DownPos = {x, y}; };
+            let v152HoldTimer = null;
+            const v152CancelHold = () => {
+                if (v152HoldTimer) { clearTimeout(v152HoldTimer); v152HoldTimer = null; }
+            };
+            const v107PressStart = (x, y) => {
+                // V153: pointerdown + touchstart both fire on Android
+                // WebView — ignore the duplicate so the hold timer is
+                // not restarted/cancelled by the second event.
+                if (v107DownPos && Date.now() - (v107DownPos.at || 0) < 400) return;
+                v107DownPos = {x, y, at: Date.now()};
+                // V153: press-and-hold ~0.9s (star pair ডাবল / আবার ঘুরবে).
+                v152CancelHold();
+                v152HoldTimer = setTimeout(() => {
+                    v152HoldTimer = null;
+                    if (!v107DownPos) return;
+                    if (v152TryHold(color, idx, tokenElem)) {
+                        tokenElem.__v152HoldAt = Date.now();
+                        v107DownPos = null;
+                    }
+                }, 900);
+            };
+            const v152PressMove = (x, y) => {
+                if (v107DownPos && Math.hypot(x - v107DownPos.x, y - v107DownPos.y) >= 14)
+                    v152CancelHold();
+            };
             const v107PressEnd = (x, y) => {
+                v152CancelHold();
                 if (!v107DownPos) return;
                 const dx = x - v107DownPos.x, dy = y - v107DownPos.y;
                 const moved = Math.hypot(dx, dy);
@@ -260,7 +713,7 @@ function renderTokens() {
                     if (v134BackDir && hasRolled && !isMoving &&
                         color === activePlayers[currentPlayerIndex] &&
                         t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t) &&
-                        typeof v105HomeBackActive === 'function' && v105HomeBackActive() &&
+                        v154BackAvailableFor(color) &&
                         (dx * v134BackDir[0] + dy * v134BackDir[1]) >= 24) {
                         sendHomeTokenBackToLap(color, idx);
                         return;
@@ -268,9 +721,13 @@ function renderTokens() {
                     moveToken(color, idx, tokenElem);
                 }
             };
+            tokenElem.addEventListener('contextmenu', e => e.preventDefault()); // V153: long-press callout must not cancel the hold
             tokenElem.addEventListener('pointerdown', e => v107PressStart(e.clientX, e.clientY));
+            tokenElem.addEventListener('pointermove', e => v152PressMove(e.clientX, e.clientY));
             tokenElem.addEventListener('pointerup', e => v107PressEnd(e.clientX, e.clientY));
+            tokenElem.addEventListener('pointercancel', () => { v152CancelHold(); v107DownPos = null; });
             tokenElem.addEventListener('touchstart', e => { const t = e.touches && e.touches[0]; if (t) v107PressStart(t.clientX, t.clientY); }, {passive: true});
+            tokenElem.addEventListener('touchmove', e => { const t = e.touches && e.touches[0]; if (t) v152PressMove(t.clientX, t.clientY); }, {passive: true});
             tokenElem.addEventListener('touchend', e => { const t = e.changedTouches && e.changedTouches[0]; if (t) v107PressEnd(t.clientX, t.clientY); });
 
             // Only tokens with a legal move for the current dice value animate:
@@ -284,7 +741,7 @@ function renderTokens() {
                     : (hasRolled && (getMovable(color).some(item => item.idx === idx) ||
                         v102PairDoubleLegalFor(color, t, diceValue) ||
                         (t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t) &&
-                         typeof v105HomeBackActive === 'function' && v105HomeBackActive()))));
+                         v154BackAvailableFor(color)))));
             if (canMove) tokenElem.classList.add('can-move', 'turn-active');
             if (window.v94HopTokens && window.v94HopTokens.color === color && window.v94HopTokens.idx.includes(idx)) tokenElem.classList.add('v94-hop');
 
@@ -317,14 +774,35 @@ function renderTokens() {
                 const homeZone = document.getElementById(`home-${color}`);
                 if (homeZone) {
                     // Finished pieces are arranged inside their own colored center triangle.
-                    const homeSlots = {
-                        red:    [[15,42],[15,58],[29,42],[29,58]],
-                        green:  [[42,15],[58,15],[42,29],[58,29]],
-                        yellow: [[71,42],[85,42],[71,58],[85,58]],
-                        blue:   [[42,71],[58,71],[42,85],[58,85]]
-                    };
-                    const slots = homeSlots[color] || homeSlots.blue;
-                    const slot = slots[idx % slots.length];
+                    // V155: ONE side-by-side row hugging the outer
+                    // black border of the own colour triangle (the
+                    // edge facing the own court), centred along that
+                    // edge — never up at the apex/centre point where
+                    // the four colours overlapped into tiny rings.
+                    // 1-4 icons in the row; 5+ (6/8-token games) put
+                    // the extra icons in a second row just inside.
+                    const v155Rank = homeCount;
+                    const v155Row = v155Rank < 4 ? 0 : 1;
+                    const v155InRow = v155Row === 0
+                        ? Math.min(v155HomeTotal, 4)
+                        : Math.min(v155HomeTotal - 4, 4);
+                    const v155Col = v155Rank % 4;
+                    // V156: pin designs (pawn/spinpin) sit closer to
+                    // the outer black border and spread a touch wider;
+                    // CSS also scales them smaller so 4 in a row do
+                    // not overlap. Classic/coin unchanged (V155).
+                    const v156Pin = (v62Design === 'pawn' || v62Design === 'spinpin');
+                    const v155Spread = (v156Pin
+                        ? {1:[0], 2:[-9,9], 3:[-18,0,18], 4:[-27,-9,9,27]}
+                        : {1:[0], 2:[-8,8], 3:[-16,0,16], 4:[-24,-8,8,24]})[v155InRow] || [0];
+                    const v155Off = v155Spread[v155Col] || 0;
+                    const v155Edge = (v156Pin ? 7 : 12) + v155Row * 20; // % from outer edge
+                    const slot = {
+                        blue:   [50 + v155Off, 100 - v155Edge],
+                        green:  [50 + v155Off, v155Edge],
+                        red:    [v155Edge, 50 + v155Off],
+                        yellow: [100 - v155Edge, 50 + v155Off]
+                    }[color] || [50 + v155Off, 100 - v155Edge];
                     tokenElem.classList.add('home-finished-token');
                     tokenElem.style.setProperty('--home-token-x', `${slot[0]}%`);
                     tokenElem.style.setProperty('--home-token-y', `${slot[1]}%`);
@@ -471,6 +949,12 @@ function renderTokens() {
     // V109: turn every token's face toward the current player's court.
     // Cosmetic only — never let it break board rendering.
     try { if (typeof v109UpdateFacing === 'function') v109UpdateFacing(); } catch (e) {}
+    // V153: keep the real token hidden while its glide clone travels.
+    if (window.__v153Gliding) Object.keys(window.__v153Gliding).forEach(k => {
+        const parts = k.split(':');
+        document.querySelectorAll('.token[data-v58-color="' + parts[0] + '"][data-v58-index="' + parts[1] + '"]:not(.v152-glide-clone)')
+            .forEach(el => { el.style.visibility = 'hidden'; });
+    });
 }
 
 
@@ -578,7 +1062,7 @@ function getMovable(color) {
             // forward fits exactly, or the optional backward route is enabled.
             // This prevents an overshooting tap from consuming the roll and
             // passing the dice while another token may still be playable.
-            return (t.pos + diceValue <= v99HomePos(t)) || v105HomeBackActive();
+            return (t.pos + diceValue <= v99HomePos(t)) || v154BackAvailableFor(color);
         }
         return false;
     });
@@ -619,16 +1103,13 @@ function askHomeDirection(color, tokenIndex, tokenElement) {
     if (!token || token.pos < v99LaneStart(token) || token.pos >= v99HomePos(token) || !hasRolled || isMoving) return;
 
     const canForward = (token.pos + diceValue <= v99HomePos(token));
-    // V103: two tokens stacked on one home-lane cell + even roll +
-    // pair rule on — the pair can climb together by half the roll.
-    const lanePair = v102LanePairContext(color, token);
+    // V154: lane pair climbs only via press-and-hold; tap = single.
 
-    if (!v105HomeBackActive()) {
-        // Also dismiss a stale choice popup if the setting was switched off mid-turn.
+    if (!v154BackAvailableFor(color)) {
+        // Back off, or all unfinished tokens in the lane (V154
+        // auto-off): forward if it fits, else pass the dice.
         closeMoveChoice();
-        if (lanePair) {
-            v102ShowPairChoice(color, tokenIndex, tokenElement, canForward, lanePair);
-        } else if (canForward) {
+        if (canForward) {
             executeTokenMove(color, tokenIndex, 1);
         } else {
             bonusTurn = false;
@@ -644,12 +1125,10 @@ function askHomeDirection(color, tokenIndex, tokenElement) {
     // The popup appears only in the single-token stuck case —
     // this token cannot go forward and no forward move exists
     // anywhere — offering just ব্যাক / পাস.
-    if (lanePair) {
-        v102ShowPairChoice(color, tokenIndex, tokenElement, canForward, lanePair);
-    } else if (canForward) {
+    if (canForward) {
         executeTokenMove(color, tokenIndex, 1);
     } else if (!v104AnyForwardMove(color)) {
-        v98ShowHomeChoice(color, tokenIndex, tokenElement, canForward, lanePair);
+        v98ShowHomeChoice(color, tokenIndex, tokenElement, canForward, null);
     } else if (typeof updateLog === 'function') {
         updateLog('🔙 ব্যাকে নিতে গুটিটা চেপে ধরে পিছনের দিকে টান দিন।');
     }
@@ -658,6 +1137,7 @@ function askHomeDirection(color, tokenIndex, tokenElement) {
 function sendHomeTokenBackToLap(color, tokenIndex) {
     const token = tokens[color][tokenIndex];
     if (!token || token.pos < v99LaneStart(token) || token.pos >= v99HomePos(token)) return;
+    if (!v154BackAvailableFor(color)) return; // V154: all in lane, back off
 
     saveLastMoveSnapshot();
     isMoving = true;
@@ -679,6 +1159,7 @@ function sendHomeTokenBackToLap(color, tokenIndex) {
 
     function stepBack() {
         if (stepsLeft > 0) {
+            const v152From = v152CaptureRects([{color: color, idx: tokenIndex}]);
             v58CreateTokenTrail(color, [tokenIndex]);
             const ls = v99LaneStart(token);
             if (!forwardPhase && token.pos > ls) {
@@ -693,6 +1174,7 @@ function sendHomeTokenBackToLap(color, tokenIndex) {
             stepsLeft--;
             playStepSound();
             renderTokens();
+            v152Glide(v152From, 140);
             setTimeout(stepBack, 145);
             return;
         }
@@ -734,6 +1216,7 @@ function executeTokenGroupMove(color, indices, groupSize = 1, stepsOverride = nu
         isMoving = true;
         lastMoveGroupSize = 1;
         window.v94HopTokens = { color: color, idx: validIndices.slice(0, 1) };
+        const v152ExitFrom = v152CaptureRects(validIndices.slice(0,1).map(i => ({color: color, idx: i})));
         validIndices.slice(0,1).forEach(i => {
             v58CreateTokenTrail(color, [i]);
             tokens[color][i].pos = 0;
@@ -741,6 +1224,7 @@ function executeTokenGroupMove(color, indices, groupSize = 1, stepsOverride = nu
         });
         playTokenExitSound();
         renderTokens();
+        v152Glide(v152ExitFrom, 200);
         setTimeout(() => {
             window.v94HopTokens = null;
             isMoving = false;
@@ -769,6 +1253,7 @@ function executeTokenGroupMove(color, indices, groupSize = 1, stepsOverride = nu
 
     function stepByStep() {
         if (stepsLeft > 0) {
+            const v152From = v152CaptureRects(validIndices.map(i => ({color: color, idx: i})));
             // Leave a soft shadow for every token in a moving group.
             v58CreateTokenTrail(color, validIndices);
             validIndices.forEach(i => {
@@ -778,6 +1263,7 @@ function executeTokenGroupMove(color, indices, groupSize = 1, stepsOverride = nu
             stepsLeft--;
             playStepSound();
             renderTokens();
+            v152Glide(v152From, 140);
             setTimeout(stepByStep, 145);
             return;
         }
@@ -956,6 +1442,22 @@ function rollDice() {
         const movable = getMovable(currentColor);
         renderTokens();
 
+        // V153: আবার ঘুরবে armed by hold before the roll — spend this
+        // roll moving that token around again (not in manual mode,
+        // where the hold picks from the banked pool instead).
+        if (window.__v153LoopArmed && !window.v143ManualDiceEnabled) {
+            const armed = window.__v153LoopArmed;
+            window.__v153LoopArmed = null;
+            const at = tokens[armed.color] && tokens[armed.color][armed.idx];
+            if (armed.color === currentColor && at && v152LoopEligible(armed.color, at) &&
+                (at.pos >= v99LaneStart(at) || getMovable(armed.color).some(i => i.idx === armed.idx))) {
+                if (at.loopBack) at.pos -= 52;
+                at.loopBack = true;
+                updateLog('🔄 ' + (playerNames[armed.color] || armed.color) + '-এর গুটি আবার ঘুরবে।');
+                setTimeout(() => executeTokenMove(armed.color, armed.idx, 1), 60);
+                return;
+            }
+        }
         // V143: bank each roll and let the player choose a single die or any valid combination.
         // A stored six grants the next roll, but no automatic token movement occurs in this mode.
         const v150AutoLastTokenTurn = window.v150IsAutoLastTokenTurn &&
@@ -970,6 +1472,22 @@ function rollDice() {
             window.v143ManualDiceApplying = false;
             const staleManualPopup = document.getElementById('v143-manual-dice-popup');
             if (staleManualPopup) staleManualPopup.remove();
+        }
+        // V152: last unfinished token stuck in the home lane on a 6 —
+        // pass immediately (no ব্যাক/পাস popup, no bonus-six trap),
+        // unless banked manual dice could still move something.
+        if (diceValue === 6 && !v104AnyForwardMove(currentColor) &&
+            v152LastTokenLaneStuck(currentColor) &&
+            !(window.v143ManualDiceEnabled && window.v143ManualDicePool.length &&
+              (tokens[currentColor] || []).some((t, i) => window.v143CanTokenUsePool(currentColor, i)))) {
+            updateLog('🎲 শেষ গুটি পাকা ঘরে — ৬ দিয়ে চাল নেই, পরের খেলোয়াড়ের পালা।');
+            bonusTurn = false;
+            hasRolled = false;
+            if (window.v143ManualDicePool) window.v143ManualDicePool = [];
+            window.v143ManualDiceChosenValues = null;
+            window.v143ManualDiceBonusRolls = 0;
+            nextTurn();
+            return;
         }
         if (window.v143ManualDiceEnabled && !botPlayers.includes(currentColor) &&
             !v150AutoLastTokenTurn &&
@@ -1031,6 +1549,8 @@ function rollDice() {
                     });
                 });
                 if (solePairs.length === 1 &&
+                    !v152LoopChoicePending(solePairs[0].color, tokens[solePairs[0].color] &&
+                        tokens[solePairs[0].color][solePairs[0].index]) &&
                     !v135LaneChoicePending(tokens[solePairs[0].color] &&
                         tokens[solePairs[0].color][solePairs[0].index])) {
                     const sole = solePairs[0];
@@ -1060,7 +1580,7 @@ function rollDice() {
         // ব্যাক/পাস popup comes up automatically after the roll
         // (single-token case), no tap needed. The player picks
         // ব্যাক to go back or পাস to pass the turn.
-        if (!botPlayers.includes(currentColor) && v105HomeBackActive() &&
+        if (!botPlayers.includes(currentColor) && v154BackAvailableFor(currentColor) &&
             !v104AnyForwardMove(currentColor)) {
             const v136Partner = doublePlayerEnabled && activePlayers.length === 4
                 ? ({blue:'green', green:'blue', red:'yellow', yellow:'red'}[currentColor]) : null;
@@ -1150,6 +1670,7 @@ function rollDice() {
                 // choice exists for this roll.
                 if (v110PairChoiceAvailable(currentColor, diceValue)) return false;
                 if (v135LaneChoicePending(legal[0].t)) return false;
+                if (v152LoopChoicePending(legal[0].color, legal[0].t)) return false;
                 const sole = legal[0];
                 setTimeout(() => moveToken(sole.color, sole.idx), 170);
                 return true;
@@ -1167,6 +1688,8 @@ function rollDice() {
             // (pair rule on, even roll), do not auto-move a single —
             // leave the tap for the Double / Single choice.
             !v102PairContext(currentColor, movable[0].t) &&
+            !v110PairChoiceAvailable(currentColor, diceValue) &&
+            !v152LoopChoicePending(currentColor, movable[0].t) &&
             !v135LaneChoicePending(movable[0].t)
         ) {
             // V106: দুইটি গুটি একই ঘরে stacked থাকলে এবং এই দানে ওই দুইটির
@@ -1177,6 +1700,7 @@ function rollDice() {
             // Computer players keep their existing automatic behaviour.
             setTimeout(() => moveToken(currentColor, movable[0].idx), 500);
         } else if (movable.length === 1 && !v110PairChoiceAvailable(currentColor, diceValue) &&
+            !v152LoopChoicePending(currentColor, movable[0].t) &&
             !v135LaneChoicePending(movable[0].t)) {
             // V105: যদি এই দানে মানব প্লেয়ারের ঠিক ১টি বৈধ গুটি চাল থাকে,
             // দান ১/২/৩/৪/৫/৬ — যাই হোক, সেই একমাত্র গুটিটি নিজে থেকেই চলবে।
@@ -1240,11 +1764,24 @@ function moveToken(color, tokenIndex, tokenElement = null) {
     // Ignore taps on tokens that cannot legally use this roll. In particular,
     // a home-lane token that overshoots must not consume the dice or end turn.
     const singleMovable = getMovable(color).some(item => item.idx === tokenIndex);
-    // V102: a paired token whose single move overshoots may still move
-    // as a Double (half the roll) — let its tap through to the choice.
-    const pairDoubleLegal = !singleMovable && v102PairDoubleLegal(color, token);
-    if (!(window.v143ManualDiceEnabled && window.v143ManualDiceChosenValues) &&
-        !singleMovable && !pairDoubleLegal) return;
+    // V154: pair Double is hold-only - a plain tap never opens the
+    // double/single popup, and a token that cannot move single does
+    // not move on tap (hold it instead on an even roll).
+    if (!singleMovable) {
+        if (window.v143ManualDiceEnabled && window.v143ManualDiceChosenValues &&
+            !window.__v153HoldManual) window.v143ManualDiceChosenValues = null;
+        // V154: lane token tapped, back auto-off (all unfinished in
+        // lane) and no forward move anywhere - pass the dice on.
+        if (token.pos >= v99LaneStart(token) && token.pos < v99HomePos(token) &&
+            !v154BackAvailableFor(color) && !v104AnyForwardMove(color) &&
+            !(window.v143ManualDiceEnabled && window.v143ManualDicePool &&
+              window.v143ManualDicePool.length)) {
+            bonusTurn = false;
+            hasRolled = false;
+            nextTurn();
+        }
+        return;
+    }
 
     // Home-lane tokens retain the existing Forward/Backward choice.
     if (token.pos >= v99LaneStart(token) && token.pos < v99HomePos(token)) {
@@ -1252,13 +1789,9 @@ function moveToken(color, tokenIndex, tokenElement = null) {
         return;
     }
 
-    // V102: জোড়া গুটি — even roll on a paired token (pair rule on):
-    // offer the small Double / Single choice beside the token.
-    if (v102PairContext(color, token) || pairDoubleLegal) {
-        v102ShowPairChoice(color, tokenIndex, tokenElement, singleMovable);
-        return;
-    }
-
+    // V154: no automatic pair popup on tap in any mode (manual sum
+    // chosen or plain roll) - tap = normal single move; press-and-
+    // hold on an even roll reveals double/single (v152TryHold).
     executeTokenMove(color, tokenIndex, 1);
 }
 
@@ -1291,6 +1824,12 @@ function checkCut(currentColor, pos, onComplete, movingGroupSize = 1) {
         onComplete();
         return;
     }
+
+    // V152: pair-block trap — record a single landing on a pair, and
+    // cut BOTH sitting tokens when the attacker's next token lands
+    // after the pair split (see v152PairTraps comment).
+    if (v152TryPairTrapCut(currentColor, pos, key, opponents, movingGroupSize, onComplete)) return;
+    v152RecordPairTrap(currentColor, key, opponents, movingGroupSize);
 
     const grouped = {};
     opponents.forEach(item => {
@@ -1572,6 +2111,7 @@ function resetGameData() {
     window.v143ManualDiceApplying = false;
     lastMoveGroupSize = 1;
     lastMoveSnapshot = null;
+    v152PairTraps = {};
     Object.keys(v90SixBalance).forEach(k => delete v90SixBalance[k]);
     updateLog(`গেম মোড: ${activePlayers.length} প্লেয়ার`);
     v90SyncDicePrefsUI();
@@ -1616,6 +2156,10 @@ function v98CloseHomeChoice(passIfStuck) {
 }
 
 function v98ShowHomeChoice(color, tokenIndex, tokenElement, canForward, pairCtx = null) {
+    if (!v154BackAvailableFor(color)) { // V154: no back popup when back is off
+        if (canForward) executeTokenMove(color, tokenIndex, 1);
+        return;
+    }
     const pop = document.getElementById('v98-home-choice');
     const bd = document.getElementById('v98-home-choice-backdrop');
     const backBtn = document.getElementById('v98-hc-back');
@@ -1717,8 +2261,13 @@ function v105HomeBackActive() {
 // The last-unfinished-token auto path (v150) is separate and
 // still auto-plays when only that one token remains.
 function v135LaneChoicePending(token) {
-    return !!token && v105HomeBackActive() &&
-        token.pos >= v99LaneStart(token) && token.pos < v99HomePos(token);
+    if (!token || !v105HomeBackActive()) return false;
+    if (!(token.pos >= v99LaneStart(token) && token.pos < v99HomePos(token))) return false;
+    // V154: all unfinished in lane -> back auto-off, normal auto/pass.
+    for (const c of Object.keys(tokens || {})) {
+        if ((tokens[c] || []).includes(token)) return !v154AllUnfinishedInLane(c);
+    }
+    return true;
 }
 
 // V109: token facing — in local play every token turns its face toward
@@ -1810,7 +2359,9 @@ function v110PairChoiceAvailable(color, value) {
         if (partner && typeof vPairPartnerCanMove === 'function' &&
             vPairPartnerCanMove(color, partner)) colors.push(partner);
     }
-    return colors.some(c => (tokens[c] || []).some(t => t && v102PairDoubleLegalFor(c, t, value)));
+    return colors.some(c => (tokens[c] || []).some(t => t &&
+        (v102PairDoubleLegalFor(c, t, value) ||
+         (typeof v152StarPairLegalFor === 'function' && v152StarPairLegalFor(c, t, value)))));
 }
 
 // V103: is the pair Double move (both tokens, half the given sum)
@@ -1906,6 +2457,7 @@ function v108ExecuteMixedPairMove(colorA, idxA, colorB, idxB, halfSteps) {
     let stepsLeft = halfSteps;
     function stepBoth() {
         if (stepsLeft > 0) {
+            const v152From = v152CaptureRects([{color: colorA, idx: idxA}, {color: colorB, idx: idxB}]);
             v58CreateTokenTrail(colorA, [idxA]);
             v58CreateTokenTrail(colorB, [idxB]);
             if (tA.pos >= 0 && tA.pos < v99HomePos(tA)) tA.pos++;
@@ -1913,6 +2465,7 @@ function v108ExecuteMixedPairMove(colorA, idxA, colorB, idxB, halfSteps) {
             stepsLeft--;
             playStepSound();
             renderTokens();
+            v152Glide(v152From, 140);
             setTimeout(stepBoth, 145);
             return;
         }
@@ -1991,6 +2544,11 @@ function v102ClosePairChoice() {
     if (bd) bd.classList.remove('show');
     v102PairChoice = null;
     pendingMoveChoice = false;
+    // V153: manual-dice hold cancelled — give the banked dice back.
+    if (window.__v153HoldManual) {
+        window.__v153HoldManual = null;
+        window.v143ManualDiceChosenValues = null;
+    }
 }
 
 function v102ShowPairChoice(color, tokenIndex, tokenElement, singleMovable, ctxOverride = null) {
@@ -2007,6 +2565,7 @@ function v102ShowPairChoice(color, tokenIndex, tokenElement, singleMovable, ctxO
     sglBtn.style.display = singleMovable ? '' : 'none';
     dblBtn.onclick = () => {
         const c = v102PairChoice;
+        window.__v153HoldManual = null; // V153: move executes, dice spent in finishMove
         v102ClosePairChoice();
         if (!c) return;
         if (c.mixed) v108ExecuteMixedPairMove(c.color, c.tokenIndex, c.partnerColor, c.partner, c.half);
@@ -2014,6 +2573,7 @@ function v102ShowPairChoice(color, tokenIndex, tokenElement, singleMovable, ctxO
     };
     sglBtn.onclick = () => {
         const c = v102PairChoice;
+        window.__v153HoldManual = null;
         v102ClosePairChoice();
         if (c) executeTokenMove(c.color, c.tokenIndex, 1);
     };

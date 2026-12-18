@@ -89,10 +89,12 @@ function v90ChooseDiceValue(color, forceNonSix = false) {
         state.counts = [0, 0, 0, 0, 0, 0];
     }
 
-    // V24: দ্রুত প্রথম গুটি বের করার জন্য, এই খেলোয়াড়ের কোনো গুটি
-    // এখনো বোর্ডে না এলে ৬ পাওয়ার সম্ভাবনা ৬০% রাখা হবে।
-    // প্রথম গুটি বের হওয়ার পর ১–৬ আবার সমান সম্ভাবনায় চলবে।
-    // আগের দুইটি ধারাবাহিক ৬-এর পর ১–৫ বাধ্যতামূলক নিয়ম অপরিবর্তিত।
+    // V154: ছক্কা স্বাভাবিকের চেয়ে সামান্য বেশি — ১৮% (স্বাভাবিক ১৬.৭%);
+    // বাকি ৮২% ১–৫-এর মধ্যে সমান (প্রতিটি ১৬.৪%)।
+    // একমাত্র ব্যতিক্রম: কোনো গুটি বোর্ডে না থাকলে প্রথম ছক্কা ৬০%
+    // (বাকি ৪০% ১–৫ সমান, প্রতিটি ৮%)। পরপর দুই ছক্কার পর
+    // জোর করে ১–৫ (forceNonSix) নিয়ম অপরিবর্তিত। ম্যানুয়াল দান
+    // এই ফাংশন ব্যবহার করে না, তাই সেখানে কোনো পরিবর্তন নেই।
     const hasOpenedHand = (tokens[color] || []).some(t => t && t.pos >= 0);
     let value;
     if (forceNonSix) {
@@ -100,7 +102,7 @@ function v90ChooseDiceValue(color, forceNonSix = false) {
     } else if (!hasOpenedHand) {
         value = Math.random() < 0.60 ? 6 : (Math.floor(Math.random() * 5) + 1);
     } else {
-        value = Math.floor(Math.random() * 6) + 1;
+        value = Math.random() < 0.18 ? 6 : (Math.floor(Math.random() * 5) + 1);
     }
 
     state.rolls++;
@@ -158,6 +160,9 @@ function v92AutoMoveForCapture(color, movable) {
     if (captures.length !== 1) return false;
     if (typeof v110PairChoiceAvailable === 'function' &&
         v110PairChoiceAvailable(color, diceValue)) return false;
+    // V152: never auto-capture away the আবার ঘুরবে hold choice.
+    if (typeof v152LoopChoicePending === 'function' &&
+        v152LoopChoicePending(color, captures[0].t)) return false;
     const pick = captures[0];
     updateLog(`✂️ অটোমেটিক গুটি কাটা: ${playerNames[color] || color}`);
     setTimeout(() => moveToken(color, pick.idx), 180);

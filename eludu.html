@@ -235,7 +235,7 @@
             <button type="button" class="computer-choice standard-choice" data-style="classic" onclick="selectStandardStyle('classic')"><span class="standard-token-preview classic">★</span><span>Classic</span></button>
             <button type="button" class="computer-choice standard-choice" data-style="coin" onclick="selectStandardStyle('coin')"><span class="standard-token-preview coin">★</span><span>3D Coin</span></button>
             <button type="button" class="computer-choice standard-choice" data-style="spinpin" onclick="selectStandardStyle('spinpin')"><span class="standard-token-preview spinpin">●</span><span>Spin Pin</span></button>
-            <button type="button" class="computer-choice standard-choice" data-style="pawn" onclick="selectStandardStyle('pawn')"><span class="standard-token-preview pawn"></span><span>পিন লাটিম</span></button>
+            <button type="button" class="computer-choice standard-choice" data-style="pawn" onclick="selectStandardStyle('pawn')"><span class="standard-token-preview pawn"></span><span>লোকেশন পিন</span></button>
           </div>
         </div>
 
@@ -707,12 +707,12 @@
       showMainHome();
     })();
     </script>
-    <script>document.write('<script src="sound.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="game-state.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="game-setup.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="sound-bridge.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="board.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="game-rules.js?v='+Date.now()+'"><\/script>')</script>
+    <script src="sound.js"></script>
+    <script src="game-state.js"></script>
+    <script src="game-setup.js"></script>
+    <script src="sound-bridge.js"></script>
+    <script src="board.js"></script>
+    <script src="game-rules.js"></script>
     <script>
     /* Double-player partnership: seats 1+3 (blue+green), 2+4 (red+yellow). */
     let doublePlayerEnabled = false;
@@ -766,11 +766,12 @@
       const m=document.getElementById('menu-dropdown'); if(m)m.classList.remove('show');
     }
     </script>
-    <script>document.write('<script src="movement.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="persistence.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="settings.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="sound-settings.js?v='+Date.now()+'"><\/script>')</script>
-    <script>document.write('<script src="token-design.js?v='+Date.now()+'"><\/script>')</script>
+    <script src="movement.js"></script>
+    <script src="persistence.js"></script>
+    <script src="save-games.js"></script>
+    <script src="settings.js"></script>
+    <script src="sound-settings.js"></script>
+    <script src="token-design.js"></script>
 <script>
 (function(){
   function playGameOpenTone(){
@@ -896,7 +897,7 @@
     <span class="v56-preview token blue-token token-style-spinpin"><span class="token-wheel"></span><span class="token-core"><span class="token-symbol"></span></span></span><span><b>Spin Pin Marker</b></span><span class="v56-check" id="v56-check-spinpin">✓</span>
    </button>
    <button class="v56-design" data-design="pawn" onclick="selectV56TokenDesign('pawn')">
-    <span class="v56-preview token blue-token token-style-pawn"><span class="token-wheel"></span><span class="token-core"><span class="token-symbol"></span></span></span><span><b>পিন লাটিম</b></span><span class="v56-check" id="v56-check-pawn">✓</span>
+    <span class="v56-preview token blue-token token-style-pawn"><span class="token-wheel"></span><span class="token-core"><span class="token-symbol"></span></span></span><span><b>লোকেশন পিন</b></span><span class="v56-check" id="v56-check-pawn">✓</span>
    </button>
   </div>
   <button type="button" class="v56-done" onclick="closeV56TokenDesign()">ঠিক আছে</button>
@@ -1333,7 +1334,7 @@
 })();
 </script>
 
-<script>document.write('<script src="language.js?v='+Date.now()+'"><\/script>')</script>
+<script src="language.js"></script>
 
 <script>
 /* V143: independent regional manual dice option */
@@ -1450,14 +1451,15 @@
       }else if(token.pos>=0 && token.pos<((typeof v99LaneStart==='function')?v99LaneStart(token):51)){
         legal=(token.pos+sum<=((typeof v99HomePos==='function')?v99HomePos(token):56)) && !(typeof movementBlocked==='function' && movementBlocked(color,token,sum,1));
       }else if(token.pos>=((typeof v99LaneStart==='function')?v99LaneStart(token):51) && token.pos<((typeof v99HomePos==='function')?v99HomePos(token):56)){
-        legal=(token.pos+sum<=((typeof v99HomePos==='function')?v99HomePos(token):56)) || !!((typeof v105HomeBackActive==='function') ? v105HomeBackActive() : (typeof homeBackEnabled!=='undefined' && homeBackEnabled));
+        legal=(token.pos+sum<=((typeof v99HomePos==='function')?v99HomePos(token):56)) || !!((typeof v154BackAvailableFor==='function') ? v154BackAvailableFor(color) : ((typeof v105HomeBackActive==='function') ? v105HomeBackActive() : (typeof homeBackEnabled!=='undefined' && homeBackEnabled)));
       }
       // V103: a paired token may also spend an even sum as a Double
       // (both tokens, half the sum) — count the sum as legal for it so
       // it is offered, not auto-applied as a single or discarded.
+      const singleLegal=legal;
       if(!legal && typeof v102PairDoubleLegalFor==='function' && v102PairDoubleLegalFor(color,token,sum)) legal=true;
       const key=values.join('+');
-      if(legal && !seen.has(key)){seen.add(key);options.push({values,sum,label:values.join(' + ')});}
+      if(legal && !seen.has(key)){seen.add(key);options.push({values,sum,label:values.join(' + '),single:singleLegal});}
     }
     return options;
   };
@@ -1470,7 +1472,9 @@
     if(!pool.length || !window.v143ManualDiceEnabled) return false;
     const token=(typeof tokens!=='undefined' && tokens[color]) ? tokens[color][index] : null;
     if(!token) return true;
-    const options=window.v143GetTokenPoolLegalOptions(color,index);
+    // V154: pair Double is hold-only - the tap picker offers only
+    // sums this token can spend as a normal single move.
+    const options=window.v143GetTokenPoolLegalOptions(color,index).filter(o=>o.single);
     if(!options.length) return true;
     // V94: exactly one legal dice combination for the tapped token —
     // apply it directly instead of showing a one-button popup.
@@ -1511,15 +1515,40 @@
     const v148Deg=(color in v148Angles)?v148Angles[color]:0;
     popup.dataset.v148Color=color; popup.dataset.v148Deg=String(v148Deg);
     const rect=tokenElement ? tokenElement.getBoundingClientRect() : null;
+    /* V152: clamp fully inside the viewport for every court
+       rotation (v148 facing kept). Measure the rotated footprint,
+       shrink-to-fit if wider than the screen, clamp the centre,
+       then verify with the real rendered rect and nudge back in —
+       the popup can no longer clip at a screen side. */
+    popup.style.maxWidth='calc(100vw - 16px)';
     const pw=popup.offsetWidth, ph=popup.offsetHeight;
     const rot90=Math.abs(v148Deg)===90;
     const ew=rot90?ph:pw, eh=rot90?pw:ph;
+    const v152Scale=Math.min(1,(window.innerWidth-16)/Math.max(1,ew),
+                               (window.innerHeight-16)/Math.max(1,eh));
+    const vw2=ew*v152Scale, vh2=eh*v152Scale;
     let cx=rect?rect.left+rect.width/2:window.innerWidth/2;
-    let cy=rect?rect.top-ph/2-14:window.innerHeight/2;
-    cx=Math.min(window.innerWidth-ew/2-8,Math.max(ew/2+8,cx));
-    cy=Math.min(window.innerHeight-eh/2-8,Math.max(eh/2+8,cy));
-    popup.style.left=cx+'px';popup.style.top=cy+'px';
-    popup.style.transform='translate(-50%,-50%) rotate('+v148Deg+'deg)';
+    let cy=rect?rect.top-vh2/2-14:window.innerHeight/2;
+    cx=Math.min(window.innerWidth-vw2/2-8,Math.max(vw2/2+8,cx));
+    cy=Math.min(window.innerHeight-vh2/2-8,Math.max(vh2/2+8,cy));
+    const v152Place=function(){
+      popup.style.left=cx+'px';popup.style.top=cy+'px';
+      popup.style.transform='translate(-50%,-50%) rotate('+v148Deg+'deg) scale('+v152Scale+')';
+    };
+    popup.style.position='fixed';popup.style.margin='0';
+    v152Place();
+    // V153: verify with the REAL rotated rect twice — nudge fully
+    // inside the viewport on every court (yellow -90 included).
+    for(let v153i=0;v153i<3;v153i++){
+      const pr=popup.getBoundingClientRect();
+      let moved=false;
+      if(pr.left<8){cx+=8-pr.left;moved=true;}
+      if(pr.right>window.innerWidth-8){cx-=pr.right-(window.innerWidth-8);moved=true;}
+      if(pr.top<8){cy+=8-pr.top;moved=true;}
+      if(pr.bottom>window.innerHeight-8){cy-=pr.bottom-(window.innerHeight-8);moved=true;}
+      if(!moved)break;
+      v152Place();
+    }
     const dismiss=function(ev){
       if(!popup.contains(ev.target) && ev.target!==tokenElement){
         popup.remove();document.removeEventListener('pointerdown',dismiss,true);
@@ -1625,7 +1654,7 @@
     return !!(t.closest('#v148-lock-btn')||t.closest('.token')||
       t.closest('.card-dice-box')||t.closest('#v146-dice')||
       t.closest('#v143-manual-dice-popup')||t.closest('#v98-home-choice')||
-      t.closest('#v102-pair-choice'));
+      t.closest('#v102-pair-choice')||t.closest('#v152-loop-choice'));
   }
   ['pointerdown','click','touchstart'].forEach(function(type){
     document.addEventListener(type,function(ev){
@@ -1745,7 +1774,7 @@
   </div>
  </div>
 </div>
-<script type="module" src="subscription-v50.js?v=145"></script>
+<script type="module" src="subscription-v50.js"></script>
 <script type="module" src="online.js"></script>
 
 
@@ -1903,7 +1932,7 @@
   <button type="button" class="v56-done" onclick="v60CloseColorCode()">ঠিক আছে</button>
  </div>
 </div>
-<script>document.write('<script src="color-code-v60.js?v='+Date.now()+'"><\/script>')</script>
+<script src="color-code-v60.js"></script>
 
 <!-- e-LUDU welcome splash (added for APK) -->
 <style>
