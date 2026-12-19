@@ -204,10 +204,15 @@ wrap.innerHTML = `
 <div id="v137-card">
   <button type="button" class="v138-x" id="v138-friend-x" aria-label="বন্ধ করুন">❌</button>
   <h2>❤️ ফ্রেন্ড টু</h2>
-  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v146</div>
+  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v171</div>
   <div id="v137-home-view">
-    <label>আপনার নাম</label>
-    <input id="v137-name" maxlength="20" placeholder="নাম লিখুন">
+    <label>আপনার নাম (বাধ্যতামূলক)</label>
+    <input id="v137-name" maxlength="20" placeholder="নাম লিখুন — লগইন সেভ হবে">
+    <label>মোবাইল নম্বর (ইচ্ছামতো)</label>
+    <input id="v171-phone" maxlength="20" inputmode="tel" placeholder="নম্বর যোগ করুন">
+    <label>ঠিকানা (ইচ্ছামতো)</label>
+    <input id="v171-address" maxlength="80" placeholder="ঠিকানা যোগ করুন">
+    <button type="button" class="v137-ghost" id="v171-save-profile">💾 লগইন সেভ করুন</button>
     <label>কতজন খেলবে?</label>
     <div class="v137-row">
       <button type="button" class="v137-count" data-n="2">২ জন</button>
@@ -261,7 +266,7 @@ chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
   /* V142: APK download must actually start — explicit handler +
      Bengali hint for Chrome's "keep / download anyway" warning. */
   if (dl) {
-    dl.setAttribute("download", "e-LUDU.apk");
+    dl.setAttribute("download", "eB-Ludu.apk");
     dl.addEventListener("click", ev => {
       ev.preventDefault();
       let hint = document.getElementById("v142-dl-hint");
@@ -276,7 +281,7 @@ chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
 const chatBox = document.createElement("div");
 chatBox.id = "v137-chat";
 chatBox.setAttribute("data-no-translate", "1"); /* V145 */
-chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v158</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
+chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v171</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
 <div id="v145-status"></div>
 <div id="v138-msg-top"></div><div id="v137-chat-list"></div>
 <form id="v137-chat-form"><input id="v137-chat-input" maxlength="200" placeholder="মেসেজ / কোড / লিংক লিখুন"><button id="v137-chat-send" type="submit">পাঠান</button></form>`;
@@ -338,7 +343,12 @@ async function ensureAuth() {
 function readName() {
   myName = ($("v137-name").value || "").trim().slice(0, 20) || getMyName();
   if (!myName) { msg("আগে আপনার নাম লিখুন"); $("v137-name").focus(); return false; }
-  try { localStorage.setItem("eLudu_friend_name", myName); } catch (e) {}
+  try { localStorage.setItem("eLudu_friend_name", myName);
+    const ph=$("v171-phone"), ad=$("v171-address");
+    if(ph) localStorage.setItem("eB_profile_phone",(ph.value||"").trim().slice(0,20));
+    if(ad) localStorage.setItem("eB_profile_address",(ad.value||"").trim().slice(0,80));
+    localStorage.setItem("eLudu_notify","1"); /* V171 notifications auto-on at setup */
+  } catch (e) {}
   return true;
 }
 function shareLink() { return SHARE_BASE + "?room=" + roomCode; }
@@ -651,6 +661,7 @@ function friendsHTML(container) {
     d.className = "v141-none";
     d.textContent = "কারো সাথে একবার খেললেই তার নাম এখানে সেভ হয়ে থাকবে — পরে কোড ছাড়াই ডাকতে পারবেন।";
     container.appendChild(d);
+    onlinePlayersHTML(container);
     return;
   }
   list.forEach(f => {
@@ -684,6 +695,7 @@ function friendsHTML(container) {
   selBtn.textContent = "🎲 সিলেক্ট করা বন্ধুদের ডাকুন";
   selBtn.addEventListener("click", () => inviteSelected(container));
   container.appendChild(selBtn);
+  onlinePlayersHTML(container);
 }
 function inviteSelected(container) {
   const uids = Array.from(container.querySelectorAll(".v143-check:checked"))
@@ -691,6 +703,59 @@ function inviteSelected(container) {
   const list = loadFriends().filter(f => uids.includes(f.uid));
   if (!list.length) { toast("আগে বন্ধু সিলেক্ট করুন (নামের পাশের বাক্সে টিক দিন)"); return; }
   inviteFriends(list, null);
+}
+/* V171: all online players (app + internet), search, message, add friend */
+async function sendDirectMessage(friend){
+  if(!readName()){ toast("আগে নাম দিয়ে লগইন সেভ করুন"); return; }
+  const text=(prompt(friend.name+"-কে মেসেজ / কোড / লিংক লিখুন","")||"").trim().slice(0,300);
+  if(!text) return;
+  try{
+    await ensureAuth();
+    const entry={id:myUid+"-m-"+Date.now(),type:"message",fromUid:myUid,fromName:myName,text:text,at:Date.now()};
+    await FB.setDoc(FB.doc(db,"ludorooms","inbox_"+friend.uid),{invites:FB.arrayUnion(entry)},{merge:true});
+    await FB.setDoc(FB.doc(db,"ludorooms","inbox_name_"+encodeURIComponent(friend.name)),{invites:FB.arrayUnion(entry)},{merge:true});
+    saveFriendsFromRoom([{uid:myUid},{uid:friend.uid,name:friend.name}]);
+    toast("✅ "+friend.name+"-কে মেসেজ পাঠানো হয়েছে");
+  }catch(e){ toast("মেসেজ যায়নি — ইন্টারনেট দেখুন"); }
+}
+function onlinePlayersHTML(container){
+  const now=Date.now();
+  const all=Object.keys(presenceRegistry||{}).map(pid=>({uid:pid,name:(presenceRegistry[pid]||{}).name||"",at:(presenceRegistry[pid]||{}).at||0}))
+    .filter(p=>p.name && p.uid!==myUid && now-p.at<180000)
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  const box=document.createElement("div"); box.className="v141-friends";
+  const h=document.createElement("h3"); h.textContent="🟢 অনলাইন প্লেয়ার ("+all.length+") — সবাইকে মেসেজ/ডাকুন";
+  box.appendChild(h);
+  const search=document.createElement("input");
+  search.placeholder="🔍 নাম সার্চ করুন"; search.maxLength=30;
+  search.style.cssText="width:100%;height:40px;border:1.5px solid #c9d6ea;border-radius:10px;padding:0 10px;font-size:15px;box-sizing:border-box;margin:6px 0";
+  box.appendChild(search);
+  const listBox=document.createElement("div"); box.appendChild(listBox);
+  const draw=()=>{
+    const q=(search.value||"").trim().toLowerCase(); listBox.innerHTML="";
+    const rows=all.filter(p=>!q||p.name.toLowerCase().includes(q));
+    if(!rows.length){const d=document.createElement("div");d.className="v141-none";
+      d.textContent=q?"এই নামে অনলাইন প্লেয়ার পাওয়া যায়নি।":"এখন কেউ অনলাইনে নেই — ইন্টারনেট চালু থাকলে এখানে দেখা যাবে।";
+      listBox.appendChild(d);return;}
+    rows.forEach(p=>{
+      const row=document.createElement("div"); row.className="v141-friend";
+      const dot=document.createElement("span"); dot.className="v143-presence-dot on";
+      const nm=document.createElement("span"); nm.className="nm"; nm.textContent=p.name;
+      const mb=document.createElement("button"); mb.type="button"; mb.className="v141-call";
+      mb.style.background="linear-gradient(135deg,#2f8cff,#1769cf)"; mb.textContent="💬";
+      mb.title="মেসেজ পাঠান"; mb.addEventListener("click",()=>sendDirectMessage(p));
+      const add=document.createElement("button"); add.type="button"; add.className="v141-call";
+      add.textContent="➕ বন্ধু"; add.addEventListener("click",()=>{
+        saveFriendsFromRoom([{uid:myUid},{uid:p.uid,name:p.name}]); renderFriends();
+        toast("✅ "+p.name+" বন্ধু হিসেবে সেভ হয়েছে");});
+      const call=document.createElement("button"); call.type="button"; call.className="v141-call";
+      call.textContent="🎲 ডাকুন"; call.addEventListener("click",()=>inviteFriend(p,call));
+      row.appendChild(dot);row.appendChild(nm);row.appendChild(mb);row.appendChild(add);row.appendChild(call);
+      listBox.appendChild(row);
+    });
+  };
+  search.addEventListener("input",draw); draw();
+  container.appendChild(box);
 }
 function renderFriends() {
   const home = $("v141-friends-home");
@@ -811,8 +876,15 @@ async function checkInbox() {
     }
     if (!all.length) return;
     const dismissed = dismissedInvites();
+    const msgs=all.filter(i=>i&&i.type==="message"&&i.fromUid!==myUid&&!dismissed.includes(i.id)&&Date.now()-(i.at||0)<86400000);
+    if(msgs.length){ const m=msgs[msgs.length-1]; dismissInvite(m.id);
+      saveFriendsFromRoom([{uid:myUid},{uid:m.fromUid,name:m.fromName}]);
+      toast("💬 "+m.fromName+": "+m.text);
+      try{ if(typeof playGameSound==="function") playGameSound("safe",0.9);}catch(e){}
+      try{ if(navigator.vibrate) navigator.vibrate([120,60,120]);}catch(e){}
+    }
     const fresh = all.filter(i =>
-      i && i.code && i.fromUid !== myUid && !dismissed.includes(i.id) &&
+      i && i.code && i.type!=="message" && i.fromUid !== myUid && !dismissed.includes(i.id) &&
       Date.now() - (i.at || 0) < 30 * 60 * 1000);
     if (!fresh.length || pendingInvite) return;
     pendingInvite = fresh[fresh.length - 1];
@@ -1236,6 +1308,8 @@ document.querySelectorAll(".v137-count").forEach(b => {
   });
 });
 $("v137-create").addEventListener("click", createRoom);
+const v171sp=$("v171-save-profile");
+if(v171sp) v171sp.addEventListener("click",()=>{ if(readName()){ msg(""); toast("✅ লগইন সেভ হয়েছে: "+myName); heartbeat(); } });
 $("v137-join").addEventListener("click", () => joinRoom($("v137-join-code").value));
 $("v137-start").addEventListener("click", hostStart);
 async function confirmLeave() {
@@ -1346,7 +1420,12 @@ $("v137-chat-form").addEventListener("submit", async ev => {
 });
 
 window.openFriendLudo = function () {
-  try { $("v137-name").value = localStorage.getItem("eLudu_friend_name") || ""; } catch (e) {}
+  try { $("v137-name").value = localStorage.getItem("eLudu_friend_name") || "";
+    if($("v171-phone")) $("v171-phone").value = localStorage.getItem("eB_profile_phone") || "";
+    if($("v171-address")) $("v171-address").value = localStorage.getItem("eB_profile_address") || "";
+    localStorage.setItem("eLudu_notify","1");
+  } catch (e) {}
+  if(!getMyName()) setTimeout(()=>{const n=$("v137-name"); if(n)n.focus(); msg("আগে নাম দিয়ে লগইন সেভ করুন");},80);
   if (!roomCode) {
     $("v137-room-view").style.display = "none";
     $("v137-home-view").style.display = "block";

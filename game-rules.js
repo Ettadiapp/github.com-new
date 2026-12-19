@@ -136,16 +136,25 @@ function v92FindCaptureMoves(color, movable) {
     (movable || []).forEach(item => {
         const token = item.t;
         if (!token || token.pos < 0 || token.pos >= v99LaneStart(token)) return;
-        const key = pathKeyAfterMove(color, token, diceValue);
+        const key = pathKeyAfterMove(item.color || color, token, diceValue);
         if (!key) return;
         if (specialCells[key] && String(specialCells[key]).includes('star-cell')) return;
-        const opponents = opponentStackAtKey(color, key);
+        const opponents = opponentStackAtKey(item.color || color, key);
         if (!opponents.length) return;
-        // একক গুটি একক প্রতিপক্ষ কাটতে পারে; ডাবল/ব্লক কাটার নিয়ম checkCut-এ চূড়ান্তভাবে যাচাই হবে।
-        const hasSingle = opponents.some(o => {
-            const sameColor = opponents.filter(x => x.color === o.color);
-            return sameColor.length === 1;
+        // V164: mirror checkCut's grouping — in Double Player mode the
+        // two colours of one team (e.g. red + yellow on one cell) form
+        // ONE protected pair, so a single token landing there captures
+        // nobody and must not be auto-moved as a "capture" (the player
+        // keeps the choice of another move). Only a group of exactly
+        // one opponent token is a true capture for a single mover.
+        const groups = {};
+        opponents.forEach(o => {
+            const gk = (typeof doublePlayerEnabled !== 'undefined' && doublePlayerEnabled &&
+                activePlayers.length === 4 && typeof vPairTeamKey === 'function')
+                ? vPairTeamKey(o.color) : o.color;
+            groups[gk] = (groups[gk] || 0) + 1;
         });
+        const hasSingle = Object.keys(groups).some(k => groups[k] === 1);
         if (hasSingle) moves.push(item);
     });
     return moves;
@@ -162,10 +171,10 @@ function v92AutoMoveForCapture(color, movable) {
         v110PairChoiceAvailable(color, diceValue)) return false;
     // V152: never auto-capture away the আবার ঘুরবে hold choice.
     if (typeof v152LoopChoicePending === 'function' &&
-        v152LoopChoicePending(color, captures[0].t)) return false;
+        v152LoopChoicePending(captures[0].color || color, captures[0].t)) return false;
     const pick = captures[0];
-    updateLog(`✂️ অটোমেটিক গুটি কাটা: ${playerNames[color] || color}`);
-    setTimeout(() => moveToken(color, pick.idx), 180);
+    updateLog(`✂️ অটোমেটিক গুটি কাটা: ${playerNames[pick.color || color] || pick.color || color}`);
+    setTimeout(() => moveToken(pick.color || color, pick.idx), 180);
     return true;
 }
 

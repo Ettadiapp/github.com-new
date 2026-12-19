@@ -6,7 +6,6 @@
     function eligible(color){
         if(!color || typeof activePlayers==='undefined' || !Array.isArray(activePlayers) ||
            activePlayers.length<2 || activePlayers.length>4) return false;
-        if(typeof doublePlayerEnabled!=='undefined' && doublePlayerEnabled) return false;
         if(typeof tokenCount==='undefined' || ![1,2,4].includes(Number(tokenCount))) return false;
         const list=(typeof tokens!=='undefined' && Array.isArray(tokens[color])) ? tokens[color] : [];
         const pieces=list.filter(Boolean);
@@ -279,17 +278,19 @@ function v152PairBlockLocal() {
 function v152RecordPairTrap(currentColor, key, opponents, movingGroupSize) {
     if (movingGroupSize !== 1 || !v152PairBlockLocal()) return;
     if (!opponents || opponents.length !== 2) return;
-    if (opponents[0].color !== opponents[1].color) return;
+    const v163SameTeam = opponents[0].color === opponents[1].color ||
+        (typeof vPairIsTeammate === 'function' && vPairIsTeammate(opponents[0].color, opponents[1].color));
+    if (!v163SameTeam) return;
     const mineHere = (tokens[currentColor] || []).filter(t => tokenPathKey(currentColor, t) === key);
     if (mineHere.length !== 1) return;
-    v152PairTraps[key] = { pairColor: opponents[0].color, attackerColor: currentColor,
+    v152PairTraps[key] = { pairColor: opponents[0].color, pairColor2: opponents[1].color, attackerColor: currentColor,
                            attackerToken: mineHere[0] };
 }
 function v152PrunePairTraps() {
     Object.keys(v152PairTraps).forEach(key => {
         const trap = v152PairTraps[key];
-        const pairHere = (tokens[trap.pairColor] || [])
-            .filter(t => tokenPathKey(trap.pairColor, t) === key).length;
+        const pairHere = [trap.pairColor, trap.pairColor2].filter(Boolean)
+            .reduce((n,c)=>n+(tokens[c]||[]).filter(t=>tokenPathKey(c,t)===key).length,0);
         const attackerHere = trap.attackerToken &&
             (tokens[trap.attackerColor] || []).includes(trap.attackerToken) &&
             tokenPathKey(trap.attackerColor, trap.attackerToken) === key;
@@ -299,23 +300,32 @@ function v152PrunePairTraps() {
 function v152TryPairTrapCut(currentColor, pos, key, opponents, movingGroupSize, onComplete) {
     const trap = v152PairTraps[key];
     if (!trap || movingGroupSize !== 1 || !v152PairBlockLocal()) return false;
-    if (trap.attackerColor !== currentColor) return false;
-    const pairHere = (opponents || []).filter(o => o.color === trap.pairColor);
+    // V164: the trap belongs to the attacker's TEAM — in Double Player
+    // mode the partner's token landing on the cell triggers it too,
+    // exactly as the same colour's second token does in single mode.
+    const v164AttackerTeam = trap.attackerColor === currentColor ||
+        (typeof vPairIsTeammate === 'function' && vPairIsTeammate(trap.attackerColor, currentColor));
+    if (!v164AttackerTeam) return false;
+    const pairHere = (opponents || []).filter(o => o.color === trap.pairColor || o.color === trap.pairColor2);
     if (pairHere.length !== 1 || opponents.length !== 1) return false;
-    const mineHere = (tokens[currentColor] || []).filter(t => tokenPathKey(currentColor, t) === key);
+    const v164TeamColors = [trap.attackerColor];
+    if (currentColor !== trap.attackerColor) v164TeamColors.push(currentColor);
+    const mineHere = v164TeamColors.reduce((arr, c) =>
+        arr.concat((tokens[c] || []).filter(t => tokenPathKey(c, t) === key)), []);
     if (mineHere.length !== 2) return false;
     // The sitting token is the exact token recorded when the trap
     // was set (both attacker tokens may share the same pos value).
     const earlier = trap.attackerToken;
     if (!earlier || !mineHere.includes(earlier)) return false;
     delete v152PairTraps[key];
-    v152PerformDoubleCut(currentColor, trap.pairColor, pairHere[0].token, earlier, onComplete);
+    v152PerformDoubleCut(currentColor, pairHere[0].color, pairHere[0].token, earlier, onComplete);
     return true;
 }
 function v152PerformDoubleCut(currentColor, pairColor, pairToken, earlierToken, onComplete) {
     const captureBonus = diceValue !== 6;
+    const v164EarlierColor = activePlayers.find(c => (tokens[c] || []).includes(earlierToken)) || currentColor;
     updateLog('💥 জোড়া বাধার ফাঁদ! ' + (playerNames[pairColor] || pairColor) +
-        ' ও ' + (playerNames[currentColor] || currentColor) + ' — দুই পক্ষের ১টি করে গুটি কাটা গেছে!' +
+        ' ও ' + (playerNames[v164EarlierColor] || v164EarlierColor) + ' — দুই পক্ষের ১টি করে গুটি কাটা গেছে!' +
         (captureBonus ? ' + বোনাস দান' : ''));
     bonusTurn = captureBonus;
     if (typeof playTokenCaptureSound === 'function') playTokenCaptureSound();
@@ -434,8 +444,7 @@ function v152LoopEligible(color, token) {
     return token.pos >= ls - 6 && token.pos < v99HomePos(token);
 }
 function v152LoopChoicePending(color, token) {
-    return v152LoopEligible(color, token) && hasRolled && !isMoving &&
-        color === activePlayers[currentPlayerIndex];
+    return v152LoopEligible(color, token) && hasRolled && !isMoving && v163TeamCanAct(color);
 }
 function v152ShowLoopChoice(color, tokenIndex, tokenElement) {
     const old = document.getElementById('v152-loop-choice');
@@ -464,7 +473,7 @@ function v152ShowLoopChoice(color, tokenIndex, tokenElement) {
         close();
         const token = tokens[color] && tokens[color][tokenIndex];
         if (!token || !hasRolled || isMoving) return;
-        if (color !== activePlayers[currentPlayerIndex]) return;
+        if (!v163TeamCanAct(color)) return;
         const v153InLane = token.pos >= v99LaneStart(token);
         if (!v153InLane && !getMovable(color).some(item => item.idx === tokenIndex)) return;
         if (!v153InLane && movementBlocked(color, token, diceValue, 1)) {
@@ -514,9 +523,25 @@ function v153ManualHoldPick(color, tokenIndex, token, wantEven) {
     hasRolled = true;
     return true;
 }
+function v163TeamCanAct(color){const cur=activePlayers[currentPlayerIndex];return color===cur||(typeof vPairPartnerCanMove==='function'&&vPairPartnerCanMove(cur,color));}
+function v163PartnerOf(color){return (typeof doublePlayerEnabled!=='undefined'&&doublePlayerEnabled&&activePlayers.length===4)?({blue:'green',green:'blue',red:'yellow',yellow:'red'}[color]||null):null;}
+/* V164: team-wide move checks for Double Player mode, so pass/popup
+   decisions look at BOTH teammates exactly as single mode looks at the
+   one player. In single mode the team is just [color], so behaviour
+   there is unchanged. The partner counts only while partner moves are
+   unlocked (vPairPartnerCanMove), matching every other team path. */
+function v164TeamColors(color){
+    const colors=[color];
+    const mate=v163PartnerOf(color);
+    const active=activePlayers[currentPlayerIndex];
+    if(mate && (mate===active || (typeof vPairPartnerCanMove==='function' && vPairPartnerCanMove(active,mate)))) colors.push(mate);
+    return colors;
+}
+function v164TeamAnyForwardMove(color){return v164TeamColors(color).some(c=>v104AnyForwardMove(c));}
+function v164TeamAnyLegalMove(color){return v164TeamColors(color).some(c=>v104AnyForwardMove(c)||getMovable(c).length>0);}
 function v152TryHold(color, tokenIndex, tokenElement) {
     if (isMoving || window.v137OnlineActive) return false;
-    if (color !== activePlayers[currentPlayerIndex]) return false;
+    if (!v163TeamCanAct(color)) return false;
     if (typeof botPlayers !== 'undefined' && botPlayers.includes(color)) return false;
     const token = tokens[color] && tokens[color][tokenIndex];
     if (!token) return false;
@@ -573,7 +598,6 @@ function v152TryHold(color, tokenIndex, tokenElement) {
    no bonus-six trap. Local games only (not online, not doubles). */
 function v152LastTokenLaneStuck(color) {
     if (window.v137OnlineActive) return false;
-    if (typeof doublePlayerEnabled !== 'undefined' && doublePlayerEnabled) return false;
     const list = (tokens[color] || []).filter(Boolean);
     if (!list.length) return false;
     const unfinished = list.filter(t => t.pos !== v99HomePos(t));
@@ -711,7 +735,7 @@ function renderTokens() {
                                        v134BackDir[0] * sn + v134BackDir[1] * c];
                     }
                     if (v134BackDir && hasRolled && !isMoving &&
-                        color === activePlayers[currentPlayerIndex] &&
+                        v163TeamCanAct(color) &&
                         t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t) &&
                         v154BackAvailableFor(color) &&
                         (dx * v134BackDir[0] + dy * v134BackDir[1]) >= 24) {
@@ -899,8 +923,33 @@ function renderTokens() {
         };
         const v147Scale = total<=2?0.56:total===3?0.52:total===4?0.47:total<=6?0.42:total<=8?0.38:0.33;
         const v147Cell = cellEl ? cellEl.getBoundingClientRect().width : 24;
+        // V161: Double/team game only — when BOTH teammates have tokens
+        // on this cell (2 or more team tokens) and it is either
+        // teammate's turn, those team tokens sit ON TOP, side by side,
+        // slightly bigger than the normal stacked mini, so each one is
+        // easy to tell apart and tap individually. Other modes/cells
+        // keep the V147 mini grid unchanged.
+        const v161TeamItems = (isDoublePairBoard && activeTeamItems.length >= 2 &&
+            activeTeamColors.every(c => activeTeamItems.some(x => x.color === c)))
+            ? activeTeamItems.slice().sort((a,b) =>
+                activeTeamColors.indexOf(a.color) - activeTeamColors.indexOf(b.color) || a.idx - b.idx)
+            : [];
+        // V162: 5-8 team tokens get their own wider two-row grid so
+        // every token has a distinct spot — none sits on top of (and
+        // covers) another, and each stays individually tappable.
+        const v161Pos = {
+            2: [[-0.36,0],[0.36,0]],
+            3: [[-0.38,0],[0,-0.06],[0.38,0]],
+            4: [[-0.32,-0.30],[0.32,-0.30],[-0.32,0.30],[0.32,0.30]],
+            5: [[-0.54,-0.36],[0,-0.38],[0.54,-0.36],[-0.28,0.36],[0.28,0.36]],
+            6: [[-0.56,-0.37],[0,-0.37],[0.56,-0.37],[-0.56,0.37],[0,0.37],[0.56,0.37]],
+            7: [[-0.72,-0.38],[-0.24,-0.38],[0.24,-0.38],[0.72,-0.38],[-0.48,0.38],[0,0.38],[0.48,0.38]],
+            8: [[-0.72,-0.38],[-0.24,-0.38],[0.24,-0.38],[0.72,-0.38],[-0.72,0.38],[-0.24,0.38],[0.24,0.38],[0.72,0.38]]
+        };
+        const v161Scale = v161TeamItems.length<=2?0.82:v161TeamItems.length===3?0.72:v161TeamItems.length===4?0.64:
+            v161TeamItems.length===5?0.68:v161TeamItems.length===6?0.66:0.60;
         tokenList.forEach((item, order) => {
-            item.elem.classList.remove('multi-token', 'stack-top', 'pair-stack-choice', 'pair-team-active');
+            item.elem.classList.remove('multi-token', 'stack-top', 'pair-stack-choice', 'pair-team-active', 'v161-team-stack');
             item.elem.style.width = '';
             item.elem.style.height = '';
             item.elem.style.left = '50%';
@@ -908,13 +957,25 @@ function renderTokens() {
             item.elem.style.zIndex = String(100 + order);
             if (total > 1) {
                 item.elem.classList.add('v147-mini');
-                const grid = v147Grid[Math.min(total,8)] || v147Grid[8];
-                const off = grid[order % grid.length];
-                const dx = Math.round(off[0] * v147Cell);
-                const dy = Math.round(off[1] * v147Cell);
-                item.elem.style.setProperty('transform',
-                    `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${v147Scale})`, 'important');
-                if (item.elem.classList.contains('can-move')) item.elem.style.zIndex = String(2000 + order);
+                const v161Idx = v161TeamItems.indexOf(item);
+                if (v161Idx >= 0) {
+                    item.elem.classList.add('v161-team-stack');
+                    const grid = v161Pos[Math.min(v161TeamItems.length,8)] || v161Pos[8];
+                    const off = grid[v161Idx % grid.length];
+                    const dx = Math.round(off[0] * v147Cell);
+                    const dy = Math.round(off[1] * v147Cell);
+                    item.elem.style.setProperty('transform',
+                        `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${v161Scale})`, 'important');
+                    item.elem.style.zIndex = String(3000 + v161Idx);
+                } else {
+                    const grid = v147Grid[Math.min(total,8)] || v147Grid[8];
+                    const off = grid[order % grid.length];
+                    const dx = Math.round(off[0] * v147Cell);
+                    const dy = Math.round(off[1] * v147Cell);
+                    item.elem.style.setProperty('transform',
+                        `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${v147Scale})`, 'important');
+                    if (item.elem.classList.contains('can-move')) item.elem.style.zIndex = String(2000 + order);
+                }
             } else {
                 item.elem.classList.remove('v147-mini');
                 item.elem.style.removeProperty('transform');
@@ -1111,7 +1172,8 @@ function askHomeDirection(color, tokenIndex, tokenElement) {
         closeMoveChoice();
         if (canForward) {
             executeTokenMove(color, tokenIndex, 1);
-        } else {
+        } else if (!v164TeamAnyLegalMove(color)) {
+            // V164: never pass while a teammate still has a legal move.
             bonusTurn = false;
             hasRolled = false;
             isMoving = false;
@@ -1127,7 +1189,8 @@ function askHomeDirection(color, tokenIndex, tokenElement) {
     // anywhere — offering just ব্যাক / পাস.
     if (canForward) {
         executeTokenMove(color, tokenIndex, 1);
-    } else if (!v104AnyForwardMove(color)) {
+    } else if (!v164TeamAnyForwardMove(color)) {
+        // V164: popup only when NO teammate has a forward move.
         v98ShowHomeChoice(color, tokenIndex, tokenElement, canForward, null);
     } else if (typeof updateLog === 'function') {
         updateLog('🔙 ব্যাকে নিতে গুটিটা চেপে ধরে পিছনের দিকে টান দিন।');
@@ -1449,7 +1512,7 @@ function rollDice() {
             const armed = window.__v153LoopArmed;
             window.__v153LoopArmed = null;
             const at = tokens[armed.color] && tokens[armed.color][armed.idx];
-            if (armed.color === currentColor && at && v152LoopEligible(armed.color, at) &&
+            if (v163TeamCanAct(armed.color) && at && v152LoopEligible(armed.color, at) &&
                 (at.pos >= v99LaneStart(at) || getMovable(armed.color).some(i => i.idx === armed.idx))) {
                 if (at.loopBack) at.pos -= 52;
                 at.loopBack = true;
@@ -1476,7 +1539,8 @@ function rollDice() {
         // V152: last unfinished token stuck in the home lane on a 6 —
         // pass immediately (no ব্যাক/পাস popup, no bonus-six trap),
         // unless banked manual dice could still move something.
-        if (diceValue === 6 && !v104AnyForwardMove(currentColor) &&
+        if (diceValue === 6 && !v104AnyForwardMove(currentColor) && !(v163PartnerOf(currentColor)&&vPairPartnerCanMove(currentColor,v163PartnerOf(currentColor))&&v104AnyForwardMove(v163PartnerOf(currentColor))) &&
+            !(v163PartnerOf(currentColor)&&vPairPartnerCanMove(currentColor,v163PartnerOf(currentColor))&&v154BackAvailableFor(v163PartnerOf(currentColor))&&(tokens[v163PartnerOf(currentColor)]||[]).some(t=>t&&t.pos>=v99LaneStart(t)&&t.pos<v99HomePos(t))) &&
             v152LastTokenLaneStuck(currentColor) &&
             !(window.v143ManualDiceEnabled && window.v143ManualDicePool.length &&
               (tokens[currentColor] || []).some((t, i) => window.v143CanTokenUsePool(currentColor, i)))) {
@@ -1580,19 +1644,31 @@ function rollDice() {
         // ব্যাক/পাস popup comes up automatically after the roll
         // (single-token case), no tap needed. The player picks
         // ব্যাক to go back or পাস to pass the turn.
-        if (!botPlayers.includes(currentColor) && v154BackAvailableFor(currentColor) &&
+        if (!botPlayers.includes(currentColor) &&
             !v104AnyForwardMove(currentColor)) {
             const v136Partner = doublePlayerEnabled && activePlayers.length === 4
                 ? ({blue:'green', green:'blue', red:'yellow', yellow:'red'}[currentColor]) : null;
             const v136PartnerCanForward = v136Partner &&
                 vPairPartnerCanMove(currentColor, v136Partner) &&
                 v104AnyForwardMove(v136Partner);
-            const v136LaneIdx = (tokens[currentColor] || []).findIndex(t =>
-                t && t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t));
+            let v136Color = currentColor;
+            // V164: the back move may belong to the PARTNER alone (the
+            // current player's back is auto-off / has no lane token) —
+            // the popup must still come up by itself, as in single mode.
+            let v136LaneIdx = v154BackAvailableFor(currentColor)
+                ? (tokens[currentColor] || []).findIndex(t =>
+                    t && t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t))
+                : -1;
+            if (v136LaneIdx < 0 && v136Partner && vPairPartnerCanMove(currentColor, v136Partner) &&
+                v154BackAvailableFor(v136Partner)) {
+                v136Color = v136Partner;
+                v136LaneIdx = (tokens[v136Partner] || []).findIndex(t =>
+                    t && t.pos >= v99LaneStart(t) && t.pos < v99HomePos(t));
+            }
             if (!v136PartnerCanForward && v136LaneIdx >= 0) {
                 const v136El = document.querySelector(
-                    '.token[data-v58-color="' + currentColor + '"][data-v58-index="' + v136LaneIdx + '"]');
-                v98ShowHomeChoice(currentColor, v136LaneIdx, v136El, false, null);
+                    '.token[data-v58-color="' + v136Color + '"][data-v58-index="' + v136LaneIdx + '"]');
+                v98ShowHomeChoice(v136Color, v136LaneIdx, v136El, false, null);
                 return;
             }
         }
@@ -1600,9 +1676,13 @@ function rollDice() {
         // V150/V87: when exactly one piece remains unfinished in 1-, 2-, or
         // 4-token mode, that piece is played automatically after the roll.
         if (v150AutoLastTokenTurn) {
-            if (movable.length === 1 && movable[0] && movable[0].t) {
-                setTimeout(() => moveToken(currentColor, movable[0].idx), 200);
-            } else if (movable.length === 0) {
+            const v163P = v163PartnerOf(currentColor);
+            const v163Team = movable.map(x=>({color:currentColor,...x})).concat(
+              (v163P && vPairPartnerCanMove(currentColor,v163P)) ? getMovable(v163P).map(x=>({color:v163P,...x})) : []);
+            if (v163Team.length === 1 && v163Team[0].t && !v110PairChoiceAvailable(currentColor, diceValue) &&
+                !v135LaneChoicePending(v163Team[0].t) && !v152LoopChoicePending(v163Team[0].color, v163Team[0].t)) {
+                const sole=v163Team[0]; setTimeout(() => moveToken(sole.color, sole.idx), 200);
+            } else if (v163Team.length === 0 && !v110PairChoiceAvailable(currentColor, diceValue)) {
                 setTimeout(nextTurn, 350);
             }
             return;
@@ -1612,7 +1692,10 @@ function rollDice() {
         // এতে ৬ হলেও, এবং অন্য সাধারণ দান হলেও, কাটার সুযোগ থাকলে নিজে থেকেই চাল হবে।
         // In pair mode, keep token choice manual for both partners. Outside
         // pair mode, preserve the existing automatic-capture preference.
-        if (!doublePlayerEnabled && v92AutoMoveForCapture(currentColor, movable)) return;
+        { const v163Partner = v163PartnerOf(currentColor);
+          const v163TeamMovable = movable.map(x=>({color:currentColor,...x})).concat(
+            (v163Partner && vPairPartnerCanMove(currentColor,v163Partner)) ? getMovable(v163Partner).map(x=>({color:v163Partner,...x})) : []);
+          if (v92AutoMoveForCapture(currentColor, v163TeamMovable)) return; }
 
         const partnerColor = doublePlayerEnabled && activePlayers.length === 4
             ? ({blue:'green', green:'blue', red:'yellow', yellow:'red'}[currentColor]) : null;
@@ -1773,7 +1856,7 @@ function moveToken(color, tokenIndex, tokenElement = null) {
         // V154: lane token tapped, back auto-off (all unfinished in
         // lane) and no forward move anywhere - pass the dice on.
         if (token.pos >= v99LaneStart(token) && token.pos < v99HomePos(token) &&
-            !v154BackAvailableFor(color) && !v104AnyForwardMove(color) &&
+            !v154BackAvailableFor(color) && !v164TeamAnyLegalMove(color) &&
             !(window.v143ManualDiceEnabled && window.v143ManualDicePool &&
               window.v143ManualDicePool.length)) {
             bonusTurn = false;
@@ -1953,7 +2036,16 @@ function finishMove() {
             let anyUse = false;
             if (typeof window.v143CanTokenUsePool === 'function') {
                 anyUse = (tokens[diceOwner] || []).some((t, i) => window.v143CanTokenUsePool(diceOwner, i));
-                if (!anyUse && typeof vPairPartnerCanMove === 'function') anyUse = vPairPartnerCanMove();
+                if (!anyUse && typeof vPairPartnerCanMove === 'function') {
+                    // V164: remaining banked dice the PARTNER can spend
+                    // keep the turn with the team (was: vPairPartnerCanMove
+                    // called with no colours, always false, turn passed).
+                    const v164Partner = v163PartnerOf(diceOwner);
+                    if (v164Partner && vPairPartnerCanMove(diceOwner, v164Partner)) {
+                        anyUse = (tokens[v164Partner] || []).some((t, i) =>
+                            window.v143CanTokenUsePool(v164Partner, i));
+                    }
+                }
             }
             if (!anyUse) {
                 updateLog('বাকি দান দিয়ে কোনো গুটি চালানো সম্ভব নয়। পরের খেলোয়াড়ের পালা।');
@@ -2147,7 +2239,9 @@ function v98CloseHomeChoice(passIfStuck) {
         // V104: pass the turn whenever the player has no forward move
         // at all — not only when the tapped token was the sole movable
         // one (two lane tokens that can only go Back blocked passing).
-        if (!v104AnyForwardMove(ctx.color)) {
+        // V164: in Double Player mode a teammate's forward move also
+        // keeps the turn — closing the popup must not pass it away.
+        if (!v164TeamAnyForwardMove(ctx.color)) {
             bonusTurn = false;
             hasRolled = false;
             nextTurn();
@@ -2177,10 +2271,11 @@ function v98ShowHomeChoice(color, tokenIndex, tokenElement, canForward, pairCtx 
         // V104: offer Pass when this token cannot go forward and the
         // player has no forward move anywhere — the dice then go to
         // the next player instead of forcing a Back move.
-        const canPass = !canForward && !v104AnyForwardMove(color);
+        const canPass = !canForward && !v164TeamAnyForwardMove(color);
         passBtn.style.display = canPass ? '' : 'none';
         passBtn.onclick = () => {
             v98CloseHomeChoice(false);
+            if (v164TeamAnyForwardMove(color)) return; // V164: teammate can still move
             bonusTurn = false;
             hasRolled = false;
             nextTurn();

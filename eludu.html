@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>e-LUDU</title>
+    <title>eB-Ludu</title>
     
 
     
@@ -89,7 +89,7 @@
 
 <div id="eludu-first-run-lock" role="dialog" aria-modal="true" aria-labelledby="eludu-lock-title">
  <form class="eludu-lock-card" id="eludu-first-run-form" autocomplete="off">
-  <h1 id="eludu-lock-title">e-LUDU</h1>
+  <h1 id="eludu-lock-title">eB-Ludu</h1>
   <p>প্রথমবার চালু করতে পাসওয়ার্ড দিন</p>
   <input id="eludu-first-run-password" type="password" placeholder="973525" inputmode="text" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-label="পাসওয়ার্ড" required>
   <button type="submit">প্রবেশ করুন</button>
@@ -102,7 +102,7 @@
     <main id="main-home" aria-label="হোম পেজ">
       <div class="home-brand">
         <div class="home-logo">🎲</div>
-        <div class="home-brand-title">e-LUDU</div>
+        <div class="home-brand-title">eB-Ludu</div>
         <div class="home-brand-subtitle">PLAY • COMPETE • ENJOY</div>
       </div>
       <section class="home-menu-grid">
@@ -182,9 +182,9 @@
     <section id="snake-game" aria-label="সাপ লুডু খেলা" style="display:none;">
       <div class="snake-game-shell">
         <header class="snake-game-header">
-          <button type="button" onclick="exitSnakeGame()" aria-label="হোমে ফিরুন">☰</button>
+          <span style="width:44px"></span>
           <div><b>সাপ লুডু</b><small>SNAKES &amp; LADDERS</small></div>
-          <button type="button" onclick="restartSnakeGame()" aria-label="নতুন খেলা">↻</button>
+          <span style="width:44px"></span>
         </header>
         <div id="snake-top-corners" class="snake-corner-row"></div>
         <div class="snake-board-wrap">
@@ -903,436 +903,7 @@
   <button type="button" class="v56-done" onclick="closeV56TokenDesign()">ঠিক আছে</button>
  </div>
 </div>
-<script>
-(function(){
-  const COLORS=[
-    {name:'লাল',hex:'#ef4444',light:'#fee2e2'},
-    {name:'নীল',hex:'#2563eb',light:'#dbeafe'},
-    {name:'সবুজ',hex:'#16a34a',light:'#dcfce7'},
-    {name:'হলুদ',hex:'#eab308',light:'#fef9c3'}
-  ];
-  const SNAKES={98:78,96:76,93:24,83:57,69:49,58:38,54:34,42:17,32:14,27:5};
-  const LADDERS={2:23,4:18,8:34,12:30,20:41,28:56,36:44,51:67,71:91,80:100};
-  let playerCount=0, players=[], current=0, rolling=false, finished=false;
-  const SNAKE_SAVE_KEY='ludoking_snakes_ladders_save_v1';
-  function saveSnakeGame(){
-    if(!players.length||finished)return;
-    try{
-      const payload={
-        version:1,playerCount:players.length,
-        players:players.map(p=>({id:p.id,name:p.name,pos:p.pos})),
-        current:current,finished:false,savedAt:Date.now()
-      };
-      localStorage.setItem(SNAKE_SAVE_KEY,JSON.stringify(payload));
-      refreshSnakeResumeButton();
-    }catch(e){}
-  }
-  function readSnakeSave(){
-    try{
-      const raw=localStorage.getItem(SNAKE_SAVE_KEY);if(!raw)return null;
-      const s=JSON.parse(raw);
-      if(!s||s.version!==1||!Array.isArray(s.players)||![2,3,4].includes(s.players.length))return null;
-      if(!s.players.every((p,i)=>p&&Number.isInteger(p.pos)&&p.pos>=0&&p.pos<=100&&p.id===i))return null;
-      if(!Number.isInteger(s.current)||s.current<0||s.current>=s.players.length)return null;
-      return s;
-    }catch(e){return null;}
-  }
-  function refreshSnakeResumeButton(){
-    const save=readSnakeSave();
-    const btn=document.getElementById('snake-resume-button');
-    const caption=document.getElementById('snake-save-caption');
-    if(btn)btn.style.display=save?'block':'none';
-    if(caption){
-      caption.style.display=save?'block':'none';
-      if(save){
-        const lead=save.players[save.current];
-        caption.textContent='সংরক্ষিত খেলা · '+save.players.length+' জন · '+(lead?lead.name+'-এর পালা':'');
-      }
-    }
-  }
-  window.resumeSnakeGame=function(){
-    const s=readSnakeSave();if(!s)return;
-    pushSnakeHistory('game');
-    playerCount=s.players.length;
-    players=s.players.map((p,i)=>({id:i,name:p.name||('প্লেয়ার '+(i+1)),pos:p.pos,color:COLORS[i]}));
-    current=s.current;rolling=false;finished=false;
-    document.body.classList.remove('snake-setup-active');
-    if(setup)setup.style.display='none';
-    if(home)home.style.display='none';
-    if(gameWrapper){gameWrapper.style.display='none';gameWrapper.setAttribute('aria-hidden','true');}
-    if(game)game.style.display='flex';
-    document.body.classList.add('snake-game-active');
-    renderSnakeGame();
-    setSnakeMessage('সর্বশেষ সংরক্ষিত খেলা চালু হয়েছে। '+players[current].name+'-এর পালা।');
-  };
-
-  const setup=document.getElementById('snake-setup');
-  const game=document.getElementById('snake-game');
-  const home=document.getElementById('main-home');
-  const gameWrapper=document.getElementById('game-wrapper');
-  const computerSetup=document.getElementById('computer-setup');
-  const standardSetup=document.getElementById('standard-ludo-setup');
-
-  let snakeHistoryDepth=0;
-  function pushSnakeHistory(view){
-    try{history.pushState({snakeLudo:view},'', '#snake-'+view);snakeHistoryDepth++;}catch(e){}
-  }
-  window.openSnakeSetup=function(){
-    pushSnakeHistory('setup');
-    document.body.classList.add('snake-setup-active');
-    if(home)home.style.display='none';
-    if(gameWrapper){gameWrapper.style.display='none';gameWrapper.setAttribute('aria-hidden','true');}
-    if(computerSetup)computerSetup.style.display='none';
-    if(standardSetup)standardSetup.style.display='none';
-    if(game)game.style.display='none';
-    if(setup)setup.style.display='flex';
-    refreshSnakeResumeButton();
-    playerCount=0;
-    document.querySelectorAll('.snake-player-option').forEach(b=>b.classList.remove('selected'));
-    const start=document.getElementById('snake-start-button');if(start)start.disabled=true;
-  };
-  window.selectSnakePlayers=function(count){
-    if(![2,3,4].includes(count))return;
-    playerCount=count;
-    document.querySelectorAll('.snake-player-option').forEach(b=>b.classList.toggle('selected',Number(b.dataset.count)===count));
-    const start=document.getElementById('snake-start-button');if(start)start.disabled=false;
-  };
-  window.closeSnakeSetup=function(){
-    if(setup)setup.style.display='none';
-    document.body.classList.remove('snake-setup-active');
-    if(home)home.style.display='flex';
-  };
-  window.startSnakeGame=function(){
-    if(!playerCount)return;
-    pushSnakeHistory('game');
-    document.body.classList.remove('snake-setup-active');
-    players=Array.from({length:playerCount},(_,i)=>({id:i,name:'প্লেয়ার '+(i+1),pos:0,color:COLORS[i]}));
-    current=0;rolling=false;finished=false;
-    if(setup)setup.style.display='none';
-    if(home)home.style.display='none';
-    if(gameWrapper){gameWrapper.style.display='none';gameWrapper.setAttribute('aria-hidden','true');}
-    if(game)game.style.display='flex';
-    document.body.classList.add('snake-game-active');
-    renderSnakeGame();
-    saveSnakeGame();
-    setSnakeMessage('খেলা শুরু! প্রথম খেলোয়াড় পাশা ফেলুন।');
-  };
-  function boardNumberAt(row,col){
-    const nFromBottom=(9-row)*10;
-    return nFromBottom + ((9-row)%2===0 ? col+1 : 10-col);
-  }
-  function renderSnakeBoard(){
-    const board=document.getElementById('snake-board');if(!board)return;
-    board.innerHTML='';
-    for(let row=0;row<10;row++){
-      for(let col=0;col<10;col++){
-        const n=boardNumberAt(row,col);
-        const cell=document.createElement('div');
-        cell.className='snake-cell '+(((row+col)%2===0)?'light':'dark');
-        cell.dataset.square=String(n);
-        if(n===1)cell.classList.add('start-cell');
-        if(n===100)cell.classList.add('finish-cell');
-        const number=document.createElement('span');number.className='snake-cell-number';number.textContent=n;cell.appendChild(number);
-        if(n===1){const flag=document.createElement('span');flag.className='snake-cell-corner';flag.textContent='START';cell.appendChild(flag);}
-        if(n===100){const flag=document.createElement('span');flag.className='snake-cell-corner';flag.textContent='🏁';cell.appendChild(flag);}
-        board.appendChild(cell);
-      }
-    }
-    const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
-    overlay.setAttribute('class','snake-board-art');overlay.setAttribute('viewBox','0 0 1000 1000');overlay.setAttribute('preserveAspectRatio','none');overlay.setAttribute('aria-hidden','true');
-    function center(num){
-      const row=9-Math.floor((num-1)/10),offset=(num-1)%10;
-      const col=(Math.floor((num-1)/10)%2===0)?offset:9-offset;
-      return {x:col*100+50,y:row*100+50};
-    }
-    function svgEl(tag,attrs){
-      const e=document.createElementNS('http://www.w3.org/2000/svg',tag);
-      Object.keys(attrs).forEach(k=>e.setAttribute(k,attrs[k]));overlay.appendChild(e);return e;
-    }
-    const defs=document.createElementNS('http://www.w3.org/2000/svg','defs');
-    defs.innerHTML=`
-      <linearGradient id="snakeLadderRail" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#16899b"/><stop offset=".28" stop-color="#d8ffff"/><stop offset=".58" stop-color="#7be8ef"/><stop offset="1" stop-color="#087184"/></linearGradient>
-      <linearGradient id="snakeBodyGrad" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#d4ff76"/><stop offset=".35" stop-color="#54df63"/><stop offset=".72" stop-color="#16a84e"/><stop offset="1" stop-color="#087034"/></linearGradient>
-      <linearGradient id="snakeBellyGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d7ff9a"/><stop offset="1" stop-color="#75c957"/></linearGradient>
-      <filter id="snakeArtShadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>`;
-    overlay.appendChild(defs);
-    Object.entries(LADDERS).forEach(([from,to],i)=>{
-      const a=center(Number(from)),b=center(to),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),px=-dy/len*16,py=dx/len*16;
-      const rails=[[a.x+px,a.y+py,b.x+px,b.y+py],[a.x-px,a.y-py,b.x-px,b.y-py]];
-      rails.forEach(([x1,y1,x2,y2])=>{
-        svgEl('line',{x1:x1+3,y1:y1+5,x2:x2+3,y2:y2+5,stroke:'#003d4c','stroke-width':15,'stroke-linecap':'round',opacity:.22});
-        svgEl('line',{x1,y1,x2,y2,stroke:'url(#snakeLadderRail)','stroke-width':12,'stroke-linecap':'round',opacity:.88});
-        svgEl('line',{x1:x1-2,y1:y1-2,x2:x2-2,y2:y2-2,stroke:'#e4ffff','stroke-width':2.4,'stroke-linecap':'round',opacity:.9});
-      });
-      const steps=Math.max(5,Math.floor(len/24));
-      for(let j=1;j<steps;j++){
-        const t=j/steps,cx=a.x+dx*t,cy=a.y+dy*t;
-        svgEl('line',{x1:cx+px,y1:cy+py+3,x2:cx-px,y2:cy-py+3,stroke:'#075d6b','stroke-width':11,'stroke-linecap':'round',opacity:.38});
-        svgEl('line',{x1:cx+px,y1:cy+py,x2:cx-px,y2:cy-py,stroke:'#a8f8fa','stroke-width':7.5,'stroke-linecap':'round',opacity:.9});
-        svgEl('line',{x1:cx+px*.72,y1:cy+py*.72-1,x2:cx-px*.72,y2:cy-py*.72-1,stroke:'#f1ffff','stroke-width':2,'stroke-linecap':'round',opacity:.9});
-      }
-    });
-    const snakeSkins=[['#087a35','#35e56a','#064b27'],['#a52a22','#ff765f','#741b19'],['#6b36a8','#c18aff','#45216f'],['#b66a08','#ffd05a','#794100'],['#087b91','#65f3f4','#07505e'],['#a51c68','#ff73b7','#68103f'],['#596b12','#c4e65b','#35440a']];
-    // Hand-shaped routes keep the three added snakes winding through clear lanes.
-    const snakeRoutes={
-      93:'C 820 100 850 170 800 240 C 750 300 680 325 600 350 C 535 375 500 420 515 470 C 530 520 570 530 570 570 C 570 615 535 650 500 680 C 455 710 400 735 350 750',
-      42:'C 80 500 60 600 100 660 C 140 720 240 760 280 800 C 300 830 320 845 350 850',
-      32:'C 800 700 780 750 760 790 C 730 820 700 840 650 850'
-    };
-    Object.entries(SNAKES).forEach(([head,tail],i)=>{
-      const skin=snakeSkins[i%snakeSkins.length],a=center(Number(head)),b=center(tail),dx=b.x-a.x,dy=b.y-a.y;
-      const distance=Math.hypot(dx,dy),bend=(i%2===0?1:-1)*Math.min(125,distance*.25);
-      const nx=-dy/(distance||1),ny=dx/(distance||1);
-      const c1x=a.x+dx*.28+nx*bend,c1y=a.y+dy*.28+ny*bend,c2x=a.x+dx*.72-nx*bend,c2y=a.y+dy*.72-ny*bend;
-      const path=snakeRoutes[head] ? ('M '+a.x+' '+a.y+' '+snakeRoutes[head]) : ('M '+a.x+' '+a.y+' C '+c1x+' '+c1y+' '+c2x+' '+c2y+' '+b.x+' '+b.y);
-      svgEl('path',{d:path,fill:'none',stroke:'#10251b','stroke-width':25,'stroke-linecap':'round','stroke-linejoin':'round',opacity:.20,transform:'translate(2 4)',filter:'url(#snakeArtShadow)'});
-      svgEl('path',{d:path,fill:'none',stroke:skin[2],'stroke-width':22,'stroke-linecap':'round','stroke-linejoin':'round',opacity:.94});
-      const bodyPath=svgEl('path',{d:path,fill:'none',stroke:'url(#snakeBodyGrad)','stroke-width':17,'stroke-linecap':'round','stroke-linejoin':'round',opacity:.94});
-      svgEl('path',{d:path,fill:'none',stroke:skin[1],'stroke-width':3.1,'stroke-linecap':'round','stroke-dasharray':'3 16',opacity:.88});
-      svgEl('path',{d:path,fill:'none',stroke:'url(#snakeBellyGrad)','stroke-width':5,'stroke-linecap':'round','stroke-dasharray':'8 11',opacity:.72});
-      const routeLength=bodyPath.getTotalLength();
-      for(let distanceAlong=12;distanceAlong<routeLength-12;distanceAlong+=25){
-        const pt=bodyPath.getPointAtLength(distanceAlong),pt2=bodyPath.getPointAtLength(Math.min(routeLength,distanceAlong+2));
-        const angle=Math.atan2(pt2.y-pt.y,pt2.x-pt.x)*180/Math.PI;
-        svgEl('ellipse',{cx:pt.x,cy:pt.y,rx:5.8,ry:3.8,fill:skin[1],stroke:skin[2],'stroke-width':1.5,opacity:.82,transform:'rotate('+(angle+90)+' '+pt.x+' '+pt.y+')'});
-      }
-      svgEl('ellipse',{cx:a.x,cy:a.y,rx:21,ry:18,fill:skin[2],stroke:'#073e22','stroke-width':3.2});
-      svgEl('ellipse',{cx:a.x,cy:a.y-2,rx:17.5,ry:14.5,fill:skin[1],stroke:skin[0],'stroke-width':2.5});
-      svgEl('ellipse',{cx:a.x-6.5,cy:a.y-7,rx:4.3,ry:5.2,fill:'#fff'});
-      svgEl('ellipse',{cx:a.x+6.5,cy:a.y-7,rx:4.3,ry:5.2,fill:'#fff'});
-      svgEl('circle',{cx:a.x-6.5,cy:a.y-6,r:2.3,fill:'#17251b'});
-      svgEl('circle',{cx:a.x+6.5,cy:a.y-6,r:2.3,fill:'#17251b'});
-      svgEl('path',{d:'M '+(a.x-6)+' '+(a.y+10)+' Q '+a.x+' '+(a.y+17)+' '+(a.x+7)+' '+(a.y+9),fill:'none',stroke:'#8b1d24','stroke-width':1.8,'stroke-linecap':'round'});
-      svgEl('path',{d:'M '+(a.x+2)+' '+(a.y+12)+' Q '+(a.x+10)+' '+(a.y+18)+' '+(a.x+15)+' '+(a.y+12),fill:'none',stroke:'#e83d56','stroke-width':2,'stroke-linecap':'round'});
-    });
-    board.appendChild(overlay);
-    renderSnakePawns();
-  }
-  function renderSnakePawns(){
-    document.querySelectorAll('.snake-pawn').forEach(e=>e.remove());
-    const occupied=new Map();
-    players.forEach(p=>{
-      if(p.pos<1)return;
-      if(!occupied.has(p.pos))occupied.set(p.pos,[]);
-      occupied.get(p.pos).push(p);
-    });
-    const premium=[
-      {base:'#a90019',light:'#ff304d',dark:'#43000b'},
-      {base:'#003fae',light:'#258cff',dark:'#001b55'},
-      {base:'#006b35',light:'#19d978',dark:'#00351a'},
-      {base:'#b87900',light:'#ffd21a',dark:'#563300'}
-    ];
-    occupied.forEach((group,pos)=>{
-      const cell=document.querySelector('.snake-cell[data-square="'+pos+'"]');
-      if(!cell)return;
-      const count=group.length;
-      group.forEach((p,index)=>{
-        const pawn=document.createElement('span');
-        pawn.className='snake-pawn pawn-'+p.id+(count>1?' snake-pawn-stacked':'');
-        const skin=premium[p.id]||premium[0];
-        pawn.style.setProperty('--pawn-color',skin.base);
-        pawn.style.setProperty('--pawn-light',skin.light);
-        pawn.style.setProperty('--pawn-dark',skin.dark);
-        let x=50,y=52,size=68;
-        if(count===2){x=index===0?38:62;y=51;size=49;}
-        else if(count===3){
-          const spots=[[34,39],[66,39],[50,67]];
-          [x,y]=spots[index];size=45;
-        }else if(count>=4){
-          const spots=[[34,35],[66,35],[34,67],[66,67]];
-          [x,y]=spots[index%4];size=43;
-        }
-        pawn.style.setProperty('left',x+'%','important');
-        pawn.style.setProperty('top',y+'%','important');
-        pawn.style.width=size+'%';
-        const core=document.createElement('i');core.className='snake-pawn-core';
-        const mark=document.createElement('b');mark.textContent=['●','◆','★','▲'][p.id];
-        pawn.appendChild(core);pawn.appendChild(mark);
-        cell.appendChild(pawn);
-      });
-    });
-  }
-  function renderSnakePlayers(){
-    const list=document.getElementById('snake-player-list');if(!list)return;
-    list.innerHTML='';
-    players.forEach((p,i)=>{
-      const item=document.createElement('div');item.className='snake-player-chip'+(i===current&&!finished?' active':'');
-      item.innerHTML='<span class="snake-player-dot" style="background:'+p.color.hex+'"></span><span>'+p.name+'</span><b>'+p.pos+'/100</b>';
-      list.appendChild(item);
-    });
-  }
-  function snakeDiceMarkup(value){
-    return '<span class="snake-die-face" data-value="'+value+'">'+
-      '<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>';
-  }
-  function renderSnakeCornerDice(){
-    const top=document.getElementById('snake-top-corners'),bottom=document.getElementById('snake-bottom-corners');
-    if(!top||!bottom)return;
-    top.innerHTML='';bottom.innerHTML='';
-    const cornerOrder=[1,2,0,3];
-    for(let slot=0;slot<4;slot++){
-      const i=cornerOrder[slot];
-      const p=players[i];
-      const card=document.createElement('div');
-      if(!p){
-        card.className='snake-corner-player empty';
-        card.innerHTML='<div class="snake-corner-info"><span class="snake-corner-token empty-token">+</span></div><button type="button" class="snake-corner-die" disabled aria-label="খালি খেলোয়াড়">'+snakeDiceMarkup(5)+'</button>';
-      }else{
-        card.className='snake-corner-player'+(i===current&&!finished?' active':'');
-        card.innerHTML='<div class="snake-corner-info"><span class="snake-corner-token" style="background:'+p.color.hex+'">'+['●','◆','★','▲'][p.id]+'</span></div><button type="button" class="snake-corner-die" data-player="'+i+'" aria-label="ছক্কা ফেলুন" '+((i!==current||rolling||finished)?'disabled':'')+' onclick="rollSnakeDice()">'+snakeDiceMarkup(i===current?1:5)+'</button>';
-      }
-      (slot<2?top:bottom).appendChild(card);
-    }
-  }
-  function renderSnakeGame(){
-    renderSnakeBoard();
-    renderSnakePlayers();
-    renderSnakeCornerDice();
-    const p=players[current];
-    const roll=document.getElementById('snake-roll-button');if(roll)roll.disabled=rolling||finished;
-  }
-  function setSnakeMessage(text){const m=document.getElementById('snake-game-message');if(m)m.textContent=text;}
-  // Snake & Ladders uses its own bundled audio files so the main Ludo sounds
-  // and settings remain completely independent.
-  const SNAKE_SOUND_PATH='sounds/snake-ludo/';
-  const snakeAudioFiles={
-    dice:'dice-roll.mp3',
-    move:'token-move-pro.mp3',
-    capture:'token-capture.mp3',
-    gameover:'game-over.wav'
-  };
-  const snakeAudioCache={};
-  function playSnakeAsset(name){
-    try{
-      const file=snakeAudioFiles[name];
-      if(!file)return;
-      let audio=snakeAudioCache[name];
-      if(!audio){
-        audio=new Audio(SNAKE_SOUND_PATH+file);
-        audio.preload='auto';
-        audio.volume=name==='gameover'?0.95:0.82;
-        snakeAudioCache[name]=audio;
-      }
-      const playback=audio.cloneNode();
-      playback.volume=audio.volume;
-      const promise=playback.play();
-      if(promise&&typeof promise.catch==='function')promise.catch(()=>{});
-    }catch(e){}
-  }
-  function snakeTone(freq,duration,wave='sine',volume=.045,delay=0){
-    try{
-      const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-      if(!snakeAudioContext)snakeAudioContext=new AC();
-      if(snakeAudioContext.state==='suspended')snakeAudioContext.resume();
-      const ctx=snakeAudioContext,osc=ctx.createOscillator(),gain=ctx.createGain(),start=ctx.currentTime+delay;
-      osc.type=wave;osc.frequency.setValueAtTime(freq,start);
-      gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(volume,start+.012);
-      gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
-      osc.connect(gain);gain.connect(ctx.destination);osc.start(start);osc.stop(start+duration+.02);
-    }catch(e){}
-  }
-  function playSnakeDiceSound(){playSnakeAsset('dice');}
-  function playSnakeMoveSound(){playSnakeAsset('move');}
-  function playSnakeLadderSound(){
-    [520,660,790,990].forEach((f,i)=>snakeTone(f,.13,'sine',.045,i*.075));
-  }
-  function playSnakeSlideSound(){playSnakeAsset('capture');}
-  function snakeWait(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
-  window.rollSnakeDice=async function(){
-    if(rolling||finished||!players.length)return;
-    rolling=true;renderSnakeCornerDice();
-    playSnakeDiceSound();
-    let ticks=0;const timer=setInterval(()=>{
-      const face=['⚀','⚁','⚂','⚃','⚄','⚅'][Math.floor(Math.random()*6)];
-      const active=document.querySelector('.snake-corner-player.active .snake-die-face');
-      if(active)active.setAttribute('data-value',String(1+Math.floor(Math.random()*6)));
-      ticks++;
-    },95);
-    await snakeWait(900);
-    clearInterval(timer);
-    const value=1+Math.floor(Math.random()*6);
-    const finalFace=['⚀','⚁','⚂','⚃','⚄','⚅'][value-1];
-    const active=document.querySelector('.snake-corner-player.active .snake-die-face');
-    if(active)active.setAttribute('data-value',String(value));
-    await moveSnakePlayer(value);
-  };
-  async function moveSnakePlayer(value){
-    const p=players[current],old=p.pos;
-    let message=p.name+' পাশায় '+value+' পেয়েছেন। ';
-    if(old+value>100){
-      message+='১০০ ঘরে পৌঁছাতে ঠিক সংখ্যা প্রয়োজন।';
-    }else{
-      for(let step=1;step<=value;step++){
-        p.pos=old+step;
-        saveSnakeGame();
-        renderSnakeBoard();
-        playSnakeMoveSound();
-        await snakeWait(190);
-      }
-      if(p.pos===100){
-        finished=true;message+='অভিনন্দন! '+p.name+' বিজয়ী! 🏆';
-        playSnakeAsset('gameover');
-      }else if(LADDERS[p.pos]){
-        const from=p.pos;
-        playSnakeLadderSound();
-        message+='মই পেয়ে '+from+' থেকে '+LADDERS[from]+' ঘরে উঠে গেছেন! 🪜';
-        await snakeWait(250);p.pos=LADDERS[from];saveSnakeGame();renderSnakeBoard();
-      }else if(SNAKES[p.pos]){
-        const from=p.pos;
-        playSnakeSlideSound();
-        message+='সাপের মুখে পড়ে '+from+' থেকে '+SNAKES[from]+' ঘরে নেমে গেছেন! 🐍';
-        await snakeWait(350);p.pos=SNAKES[from];saveSnakeGame();renderSnakeBoard();
-      }
-    }
-    if(!finished)current=(current+1)%players.length;
-    rolling=false;
-    if(finished){try{localStorage.removeItem(SNAKE_SAVE_KEY);}catch(e){}}
-    else saveSnakeGame();
-    renderSnakeCornerDice();
-    renderSnakePlayers();
-    if(finished){
-      const msg=document.getElementById('snake-game-message');if(msg)msg.textContent=message;
-    }else{
-      setSnakeMessage(message+' এখন '+players[current].name+'-এর পালা।');
-    }
-  }
-  window.restartSnakeGame=function(){
-    if(!players.length)return;
-    players.forEach(p=>p.pos=0);current=0;rolling=false;finished=false;
-    renderSnakeCornerDice();
-    
-    renderSnakeGame();saveSnakeGame();setSnakeMessage('নতুন খেলা শুরু হয়েছে। প্রথম খেলোয়াড় পাশা ফেলুন।');
-  };
-  window.exitSnakeGame=function(){
-    if(game)game.style.display='none';
-    document.body.classList.remove('snake-game-active','snake-setup-active');
-    if(home)home.style.display='flex';
-    if(snakeHistoryDepth>0){const steps=snakeHistoryDepth;snakeHistoryDepth=0;try{history.go(-steps);}catch(e){}}
-  };
-  window.addEventListener('pagehide',saveSnakeGame);
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')saveSnakeGame();});
-  window.addEventListener('beforeunload',saveSnakeGame);
-  window.addEventListener('popstate',function(){
-    if(document.body.classList.contains('snake-game-active')){
-      if(game)game.style.display='none';
-      document.body.classList.remove('snake-game-active','snake-setup-active');
-      if(home)home.style.display='flex';
-      if(snakeHistoryDepth>0){snakeHistoryDepth--;if(snakeHistoryDepth>0){try{history.back();}catch(e){}snakeHistoryDepth=0;}}
-    }else if(document.body.classList.contains('snake-setup-active')){
-      if(setup)setup.style.display='none';
-      document.body.classList.remove('snake-setup-active');
-      if(home)home.style.display='flex';
-      if(snakeHistoryDepth>0)snakeHistoryDepth--;
-    }
-  });
-  document.addEventListener('keydown',function(e){
-    if(e.key==='Escape'||e.key==='Backspace'){
-      if(document.body.classList.contains('snake-game-active')){e.preventDefault();window.exitSnakeGame();}
-      else if(document.body.classList.contains('snake-setup-active')){e.preventDefault();window.closeSnakeSetup();}
-    }
-  });
-})();
-</script>
+<script src="snake-ludo.js"></script>
 
 <script src="language.js"></script>
 
@@ -1727,7 +1298,7 @@
 </style>
 <div id="v50-license-gate" role="dialog" aria-modal="true" aria-labelledby="v50-title">
  <div class="v50-card">
-  <h2 id="v50-title">e-LUDU — সদস্যতা</h2>
+  <h2 id="v50-title">eB-Ludu — সদস্যতা</h2>
   <p id="v50-intro">৭ দিনের ফ্রি ট্রায়াল শুরু করুন অথবা পেমেন্টের পর পাওয়া লাইসেন্স কোড দিয়ে সাবস্ক্রিপশন চালু করুন।</p>
   <div id="v50-status" class="v50-status">Firebase সংযোগ করা হচ্ছে…</div>
   <div id="v50-user-actions" hidden>
@@ -1934,9 +1505,9 @@
 </div>
 <script src="color-code-v60.js"></script>
 
-<!-- e-LUDU welcome splash (added for APK) -->
+<!-- eB-Ludu welcome splash (added for APK) -->
 <style>
-#eludu-welcome{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#0b2a5b 0%,#123b68 45%,#6a1b9a 100%);font-family:Arial,sans-serif;padding:22px;box-sizing:border-box;transition:opacity .35s ease}
+#eludu-welcome{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#e52d2d 0%,#f2b705 32%,#22b957 62%,#1769cf 100%);font-family:Arial,sans-serif;padding:22px;box-sizing:border-box;transition:opacity .35s ease}
 #eludu-welcome.hide{opacity:0;pointer-events:none}
 #eludu-welcome .w-card{text-align:center;color:#fff;max-width:340px;width:100%}
 #eludu-welcome img{width:172px;height:172px;border-radius:38px;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.18);background:#fff}
@@ -1949,9 +1520,9 @@
 </style>
 <div id="eludu-welcome" role="presentation">
  <div class="w-card">
-  <img src="eludu-logo.png" alt="e-LUDU">
-  <h1>স্বাগতম!</h1>
-  <p class="w-sub">e-LUDU</p>
+  <img src="eludu-logo.png" alt="eB-Ludu">
+  <h1>🎲 eB-Ludu</h1>
+  <p class="w-sub">স্বাগতম!</p>
   <p class="w-tag">PLAY • COMPETE • ENJOY</p>
   <div class="w-bar"><i></i></div>
  </div>

@@ -193,7 +193,7 @@ function openPanel(){
       '<button type="button" class="v158-rename" data-act="rename" data-id="'+g.id+'" aria-label="নাম বদলান">✏️</button>'+
       '<span class="v157-status">'+status+'</span></div>'+
       (g.name?'<div class="v157-sub">'+fmtDate(g.startedAt)+'</div>':'')+
-      '<div class="v157-players">'+players+' · '+bn(g.setup.tokenCount)+' গুটি'+(g.setup.double?' · ডাবল':'')+
+      '<div class="v157-players">'+players+' · '+bn(g.setup.tokenCount)+' গুটি · <b>'+(g.setup.double?'ডাবল খেলা':'সিঙ্গেল খেলা')+'</b>'+
       ' · '+bn(g.events.length)+' চাল · '+fmtDur((g.endedAt||g.updatedAt)-g.startedAt)+'</div>'+
       '<div class="v157-actions">'+
       '<button type="button" data-act="analysis" data-id="'+g.id+'">📊 বিশ্লেষণ</button>'+
@@ -271,7 +271,7 @@ function showBoard(){['standard-ludo-setup','computer-setup'].forEach(function(i
   if(typeof openLudoHome==='function')openLudoHome();}
 function startReplay(g){
   if(!g.events.length)return;
-  replay={g:g,idx:0,playing:false,timer:0,
+  replay={g:g,idx:0,playing:false,timer:0,speed:1,
     live:(typeof v51GetGameState==='function')?v51GetGameState():null,
     liveRanks:(typeof v70VictoryRanks!=='undefined')?JSON.parse(JSON.stringify(v70VictoryRanks)):[]};
   suppressNew=Date.now()+100000000;
@@ -284,13 +284,25 @@ function showStep(i){
   var ev=replay.g.events[replay.idx];
   applySnap(replay.g,ev.s);
   var label={start:'খেলা শুরু',roll:'ছক্কা',move:'চাল',capture:'গুটি কাটা',end:'খেলা শেষ'}[ev.k]||ev.k;
-  bar.innerHTML='<button type="button" data-r="prev">⏮</button>'+
+  var sp=[1,2,3,4].map(function(x){return '<button type="button" data-r="speed" data-v="'+x+'"'+
+    (replay.speed===x?' style="background:#1769cf;color:#fff"':'')+'>'+bn(x)+'x</button>';}).join('');
+  bar.innerHTML='<div style="display:flex;align-items:center;gap:6px;width:100%">'+
+    '<button type="button" data-r="prev">⏮</button>'+
     '<button type="button" data-r="play">'+(replay.playing?'⏸':'▶')+'</button>'+
-    '<button type="button" data-r="next">⏭</button>'+
-    '<span class="v157-rlabel">রিপ্লে '+bn(replay.idx+1)+'/'+bn(replay.g.events.length)+' · '+label+'</span>'+
-    '<button type="button" data-r="exit">✕ বের হোন</button>';
+    '<button type="button" data-r="next">⏭</button>'+sp+
+    '<button type="button" data-r="exit">✕</button></div>'+
+    '<div style="display:flex;align-items:center;gap:8px;width:100%">'+
+    '<input type="range" id="v171-seek" min="0" max="'+(replay.g.events.length-1)+'" value="'+replay.idx+'" style="flex:1;min-width:0">'+
+    '<span class="v157-rlabel">রিপ্লে '+bn(replay.idx+1)+'/'+bn(replay.g.events.length)+' · '+label+'</span></div>';
+  var seek=document.getElementById('v171-seek');
+  if(seek){seek.addEventListener('input',function(){stopPlay();showStep(parseInt(seek.value,10)||0);});}
 }
 function stopPlay(){if(replay){replay.playing=false;clearInterval(replay.timer);}}
+function startPlay(){ if(!replay)return; replay.playing=true; showStep(replay.idx);
+  clearInterval(replay.timer);
+  replay.timer=setInterval(function(){ if(!replay)return;
+    if(replay.idx>=replay.g.events.length-1){stopPlay();showStep(replay.idx);return;}
+    showStep(replay.idx+1); }, Math.round(900/replay.speed)); }
 function exitReplay(){
   if(!replay)return; stopPlay();
   var live=replay.live, ranks=replay.liveRanks; replay=null; suppressNew=Date.now()+600;
@@ -309,14 +321,10 @@ bar.addEventListener('click',function(ev){
   if(r==='prev'){stopPlay();showStep(replay.idx-1);}
   else if(r==='next'){stopPlay();showStep(replay.idx+1);}
   else if(r==='exit'){exitReplay();}
+  else if(r==='speed'){replay.speed=parseInt(b.getAttribute('data-v'),10)||1;
+    if(replay.playing)startPlay(); else showStep(replay.idx);}
   else if(r==='play'){
-    if(replay.playing){stopPlay();showStep(replay.idx);}
-    else{replay.playing=true;showStep(replay.idx);
-      replay.timer=setInterval(function(){
-        if(!replay){return;}
-        if(replay.idx>=replay.g.events.length-1){stopPlay();showStep(replay.idx);return;}
-        showStep(replay.idx+1);
-      },900);}
+    if(replay.playing){stopPlay();showStep(replay.idx);} else startPlay();
   }
 });
 /* block board interaction during replay (except replay bar) */
