@@ -7015,3 +7015,35 @@ body.v148-locked #v157-save-btn{opacity:.32!important}
 .token.design-classic.can-move,.cell .token.design-classic.can-move,.home-zone .token.design-classic.can-move,.token.design-classic.stack-top{animation:none!important}
 .token.design-classic.turn-active .v62-core{animation:none!important}
 #v157-replay-bar{flex-wrap:wrap!important;height:auto!important;min-height:52px;padding:6px 8px!important;box-sizing:border-box}
+
+/* ===== V172 classic-star tokens NEVER jump/pulse/bob =====
+   Root cause v171 missed: legacy !important pulses with HIGHER
+   specificity (.inner-box .token.start-token.can-move v31 pulse,
+   .token.can-move:not(.multi-token) v25, stack v25, cell/home v26,
+   turn-active core v62) still won. Kill every animation on the star
+   token and its parts at maximum specificity; only the orange
+   can-move ring (.v24-gear, JS-rotated) and the moving glide clone
+   may move. */
+body .token.v62-art.design-classic.can-move,
+body .cell .token.v62-art.design-classic.can-move,
+body .home-zone .token.v62-art.design-classic.can-move,
+body .inner-box .token.v62-art.design-classic.start-token.can-move,
+body .token.v62-art.design-classic.multi-token.stack-top,
+body .token.v62-art.design-classic.stack-top,
+body .token.v62-art.design-classic.top-token,
+body .token.v62-art.design-classic.turn-active,
+body .token.v62-art.design-classic.v94-hop{
+  animation:none!important;
+}
+body .token.v62-art.design-classic .v62-core,
+body .token.v62-art.design-classic .v62-wheel,
+body .token.v62-art.design-classic .v62-symbol,
+body .token.v62-art.design-classic .v109-face-wrap{
+  animation:none!important;
+}
+
+/* ===== V173 classic-star: NO movement at all except moving glide ===== */
+body .token.design-classic,body .token.design-classic *,
+body .token.design-classic::before,body .token.design-classic::after,
+body .token.design-classic *::before,body .token.design-classic *::after{
+  animation:none!important;transition:none!important}

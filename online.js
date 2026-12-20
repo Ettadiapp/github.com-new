@@ -45,14 +45,14 @@ function normalizeDigits(t) {
   return String(t == null ? "" : t).replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d));
 }
 /* V145 diagnostics shown in the message panel for screenshots. */
-let stNet = navigator.onLine !== false, stServer = false, stOnline = false;
+let stNet = navigator.onLine !== false, stServer = false, stOnline = false, stErr = "";
 function renderStatus() {
   const el = document.getElementById("v145-status");
   if (!el) return;
   el.textContent = "নেট " + (stNet ? "✅" : "❌") +
     " · সার্ভার " + (stServer ? "✅" : "❌") +
     " · অনলাইন " + (stOnline ? "✅" : "❌") +
-    (getMyName() ? " · " + getMyName() : " · নাম সেভ নেই");
+    (getMyName() ? " · " + getMyName() : " · নাম সেভ নেই") + (stErr ? " · " + stErr : "");
 }
 window.addEventListener("online", () => { stNet = true; renderStatus(); });
 window.addEventListener("offline", () => { stNet = false; stOnline = false; renderStatus(); });
@@ -91,6 +91,11 @@ let lobbyPoll = null;
 let lobbyStarted = false;
 let seenLobbyCount = 0;
 let chatMode = "lobby";
+let msgTarget = "all"; /* V173: all | friends */
+function cleanChatEntry(c){ if(!c||typeof c!=="object") return null;
+  const name=String(c.name||"").slice(0,30), text=String(c.text||"").slice(0,300);
+  if(!name||!text) return null;
+  return {name:name,text:text,at:Number(c.at)||Date.now(),pid:String(c.pid||"").slice(0,40),id:String(c.id||(name+"-"+(Number(c.at)||0))).slice(0,60)}; }
 let autoStartRoom = null; let silentInvite = false; /* V144 */ /* V142: room code already auto-started */ /* "lobby" | "room" */
 
 window.v137OnlineActive = false;
@@ -204,7 +209,7 @@ wrap.innerHTML = `
 <div id="v137-card">
   <button type="button" class="v138-x" id="v138-friend-x" aria-label="বন্ধ করুন">❌</button>
   <h2>❤️ ফ্রেন্ড টু</h2>
-  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v171</div>
+  <div class="sub">বন্ধুর সাথে অনলাইনে খেলুন — সম্পূর্ণ ফ্রি · v173</div>
   <div id="v137-home-view">
     <label>আপনার নাম (বাধ্যতামূলক)</label>
     <input id="v137-name" maxlength="20" placeholder="নাম লিখুন — লগইন সেভ হবে">
@@ -281,9 +286,9 @@ chatBtn.innerHTML = "💬<span id=\"v139-chat-badge\"></span>";
 const chatBox = document.createElement("div");
 chatBox.id = "v137-chat";
 chatBox.setAttribute("data-no-translate", "1"); /* V145 */
-chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v171</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
+chatBox.innerHTML = `<div id="v137-chat-head"><span>💬 মেসেজ <small style="opacity:.85">v173</small></span><button type="button" id="v146-notify">🔔 নোটিফিকেশন চালু</button><button type="button" id="v138-chat-x" aria-label="বন্ধ করুন">❌</button></div>
 <div id="v145-status"></div>
-<div id="v138-msg-top"></div><div id="v137-chat-list"></div>
+<div id="v138-msg-top"></div><div id="v137-chat-list"></div><div id="v173-target" style="display:flex;gap:6px;padding:6px 8px 0;background:#fff"><button type="button" id="v173-to-all" class="v140-tab sel">🌍 সবার উদ্দেশ্যে</button><button type="button" id="v173-to-friends" class="v140-tab">✅ ফ্রেন্ড মার্ক করে</button></div>
 <form id="v137-chat-form"><input id="v137-chat-input" maxlength="200" placeholder="মেসেজ / কোড / লিংক লিখুন"><button id="v137-chat-send" type="submit">পাঠান</button></form>`;
 document.body.appendChild(chatBox);
 
@@ -339,6 +344,20 @@ async function ensureAuth() {
   })();
   try { return await authPromise; }
   catch (e) { authPromise = null; stServer = false; renderStatus(); throw e; }
+}
+/* V172: a cached anonymous user can go stale (token revoked/expired):
+   server looks OK but every write fails. On auth-type write failure,
+   sign out, sign in fresh once, retry the write. */
+async function writeRetry(fn) {
+  try { return await fn(); }
+  catch (e) {
+    const code = (e && (e.code || "")) + "";
+    if (!/permission|unauthenticated|invalid-credential|user-token|network/.test(code)) throw e;
+    try { await FB.signOut(auth); } catch (e2) {}
+    authPromise = null; myUid = null;
+    await ensureAuth();
+    return await fn();
+  }
 }
 function readName() {
   myName = ($("v137-name").value || "").trim().slice(0, 20) || getMyName();
@@ -720,8 +739,13 @@ async function sendDirectMessage(friend){
 }
 function onlinePlayersHTML(container){
   const now=Date.now();
-  const all=Object.keys(presenceRegistry||{}).map(pid=>({uid:pid,name:(presenceRegistry[pid]||{}).name||"",at:(presenceRegistry[pid]||{}).at||0}))
-    .filter(p=>p.name && p.uid!==myUid && now-p.at<180000)
+  const merged={};
+  Object.keys(presenceRegistry||{}).forEach(pid=>{const e=presenceRegistry[pid]||{};
+    if(e.name) merged[pid]={uid:pid,name:e.name,at:e.at||0};});
+  ((lobbyData&&lobbyData.chat)||[]).forEach(c=>{ if(c&&c.pid&&c.name&&now-(c.at||0)<600000&&!merged[c.pid])
+    merged[c.pid]={uid:c.pid,name:c.name,at:c.at}; });
+  const all=Object.values(merged)
+    .filter(p=>p.name && p.uid!==myUid && now-p.at<600000)
     .sort((a,b)=>a.name.localeCompare(b.name));
   const box=document.createElement("div"); box.className="v141-friends";
   const h=document.createElement("h3"); h.textContent="🟢 অনলাইন প্লেয়ার ("+all.length+") — সবাইকে মেসেজ/ডাকুন";
@@ -839,13 +863,30 @@ async function heartbeat() {
   try {
     await ensureAuth();
     const entry = { name: getMyName() || "", at: Date.now() };
-    await FB.setDoc(FB.doc(db, "ludorooms", "__presence__"),
-      { map: { [myUid]: entry } }, { merge: true });
-    await FB.setDoc(FB.doc(db, "ludorooms", "presence_" + myUid),
-      entry, { merge: true });
-    presenceRegistry[myUid] = entry;
-    stOnline = true; renderStatus(); /* V145 */
-  } catch (e) { stOnline = false; renderStatus(); }
+    /* V172: own small doc first — if this lands we ARE online even if
+       the shared registry doc is bloated/failing. */
+    await writeRetry(() => FB.setDoc(FB.doc(db, "ludorooms", "presence_" + myUid), entry, { merge: true }));
+    stOnline = true; stErr = ""; renderStatus();
+    try {
+      /* Registry: prune stale entries so the doc never bloats to the
+         1MB limit (which silently breaks every presence write). */
+      const snap = await FB.getDoc(FB.doc(db, "ludorooms", "__presence__"));
+      const old = (snap.exists() && snap.data().map) || {};
+      const now = Date.now(); const clean = {};
+      Object.keys(old).forEach(pid => {
+        const e = old[pid];
+        if (e && e.name && now - (e.at || 0) < 600000)
+          clean[String(pid).slice(0,40)] = { name: String(e.name).slice(0,30), at: Number(e.at) || 0 };
+      });
+      const keys = Object.keys(clean).sort((a,b) => clean[b].at - clean[a].at).slice(0, 200);
+      Object.keys(clean).forEach(k => { if (!keys.includes(k)) delete clean[k]; });
+      clean[myUid] = entry;
+      await FB.setDoc(FB.doc(db, "ludorooms", "__presence__"), { map: clean });
+      presenceRegistry = clean; presenceFetchedAt = now;
+    } catch (e) { /* own doc already proves online */ }
+  } catch (e) {
+    stOnline = false; stErr = (e && e.code) || "write-failed"; renderStatus();
+  }
 }
 function startPresence() {
   if (presenceTimer) return;
@@ -964,13 +1005,22 @@ async function sendLobby(text) {
   lobbyData.chat = (lobbyData.chat || []).concat([entry]);
   seenLobbyCount = lobbyData.chat.length;
   renderChat();
-  try {
-    await FB.updateDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: FB.arrayUnion(entry) });
-  } catch (e) { /* V145: lobby doc may not exist yet */
-    await FB.setDoc(FB.doc(db, "ludorooms", LOBBY_ID),
-      { chat: FB.arrayUnion(entry) }, { merge: true });
-  }
-  stOnline = true; renderStatus();
+  await writeRetry(async () => {
+    try {
+      await FB.updateDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: FB.arrayUnion(entry) });
+    } catch (e) {
+      if (e && /permission|unauthenticated/.test(e.code || "")) throw e;
+      /* V173 invalid-argument: lobby doc bloated or holds legacy
+         entries Firestore rejects on rewrite. Rewrite ONLY sanitized
+         plain entries, capped at 30 — drops whatever was invalid. */
+      const cur = ((lobbyData && lobbyData.chat) || []).map(cleanChatEntry).filter(Boolean).slice(-30);
+      if (!cur.some(c => c.id === entry.id)) cur.push(entry);
+      try { await FB.setDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: cur }); }
+      catch (e2) { await FB.setDoc(FB.doc(db, "ludorooms", LOBBY_ID), { chat: [entry] }); }
+      lobbyData = { chat: cur };
+    }
+  });
+  stOnline = true; stErr = ""; renderStatus();
   return true;
 }
 
@@ -1376,15 +1426,37 @@ chatBtn.addEventListener("click", () => {
   if (chatBox.style.display === "flex") {
     startLobby();
     renderStatus(); /* V145 */
-    fetchPresenceRegistry(true).then(() => renderFriends()).catch(() => {});
+    heartbeat().then(()=>fetchPresenceRegistry(true)).then(() => renderFriends()).catch(() => {});
     renderMsgTop(); renderChat();
   }
 });
+$("v173-to-all").addEventListener("click",()=>{msgTarget="all";
+  $("v173-to-all").classList.add("sel");$("v173-to-friends").classList.remove("sel");});
+$("v173-to-friends").addEventListener("click",()=>{msgTarget="friends";
+  $("v173-to-friends").classList.add("sel");$("v173-to-all").classList.remove("sel");
+  toast("উপরে বন্ধুর নামের পাশের বাক্সে টিক দিয়ে মেসেজ পাঠান");});
 $("v137-chat-form").addEventListener("submit", async ev => {
   ev.preventDefault();
   const input = $("v137-chat-input");
   const text = (input.value || "").trim().slice(0, 200);
   if (!text) return;
+  if ((chatMode === "lobby" || !roomCode) && msgTarget === "friends") {
+    const uids = Array.from(document.querySelectorAll(".v143-check:checked")).map(c=>c.dataset.uid);
+    const list = loadFriends().filter(f=>uids.includes(f.uid));
+    if (!list.length) { toast("আগে বন্ধুর নামের পাশের বাক্সে টিক দিন"); return; }
+    if (!getMyName()) { toast("আগে নাম সেভ করুন"); return; }
+    input.value = "";
+    try {
+      await ensureAuth();
+      for (const friend of list) {
+        const entry={id:myUid+"-m-"+Date.now()+"-"+friend.uid,type:"message",fromUid:myUid,fromName:getMyName(),text:text,at:Date.now()};
+        await writeRetry(()=>FB.setDoc(FB.doc(db,"ludorooms","inbox_"+friend.uid),{invites:FB.arrayUnion(entry)},{merge:true}));
+        try{ await FB.setDoc(FB.doc(db,"ludorooms","inbox_name_"+encodeURIComponent(friend.name)),{invites:FB.arrayUnion(entry)},{merge:true}); }catch(e){}
+      }
+      toast("✅ মার্ক করা "+list.length+" বন্ধুকে মেসেজ পাঠানো হয়েছে");
+    } catch(e){ input.value=text; toast("মেসেজ যায়নি ("+((e&&e.code)||"error")+") — আবার পাঠান"); }
+    return;
+  }
   if (chatMode === "lobby" || !roomCode) {
     input.value = "";
     try {
@@ -1395,7 +1467,7 @@ $("v137-chat-form").addEventListener("submit", async ev => {
       const list = $("v137-chat-list");
       const d = document.createElement("div");
       d.className = "v137-msg-line"; d.style.color = "#c62828";
-      d.textContent = "⚠️ মেসেজ যায়নি — ইন্টারনেট দেখে আবার পাঠান";
+      d.textContent = "⚠️ মেসেজ যায়নি (" + ((e && e.code) || "error") + ") — আবার পাঠান";
       list.appendChild(d); list.scrollTop = list.scrollHeight;
     }
     return;
